@@ -1,4 +1,4 @@
-import { Singleton, StorageKey } from '@utils';
+import { Singleton, StorageKey, folderScopeOf } from '@utils';
 import * as vscode from 'vscode';
 
 export class StorageDataManager extends Singleton {
@@ -18,5 +18,16 @@ export class StorageDataManager extends Singleton {
 
     public async set<T>(key: StorageKey, value: T): Promise<void> {
         await this.context.globalState.update(key, value);
+    }
+
+    /**
+     * Ámbito de carpeta vigente (carpeta del juego, o la de Sanny Builder si
+     * aún no hay juego configurado). Vacío = sin carpeta configurada.
+     */
+    public folderScope(): string {
+        return folderScopeOf(
+            this.get<string>(StorageKey.GameFolderPath),
+            this.get<string>(StorageKey.Sb4FolderPath)
+        );
     }
 }

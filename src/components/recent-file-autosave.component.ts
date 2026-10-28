@@ -1,10 +1,12 @@
-import { Singleton } from '@utils';
+import { Singleton, isForeignScope, isPathUnderScope, writeFileAtomic } from '@utils';
 import * as fs from 'fs';
 import { promises as fsp } from 'fs';
 import * as iconv from 'iconv-lite';
 import * as path from 'path';
 import * as vscode from 'vscode';
+import { StorageDataManager } from '../managers/storage-data-manager';
 import { SyntaxColoringProvider } from '../providers/syntax/syntax-coloring-provider';
+import { belongsToWorkspace, isTabOpen, openDocumentText, scheduleHardDrop, tabInputUri, workspaceRoots } from './cache-session';
 
 export const SB4_AUTOSAVE_SCHEME = 'sb4-recent';
 
@@ -21,7 +23,9 @@ interface AutosaveEntry {
 }
 
 interface AutosaveSnapshot {
+	scope?: string;
 	entries: Record<string, AutosaveEntry>;
+	closed?: Record<string, true>;
 }
 
 export class RecentFileAutosave extends Singleton implements vscode.FileSystemProvider {
@@ -33,20 +37,32 @@ export class RecentFileAutosave extends Singleton implements vscode.FileSystemPr
 	private snapshotTimer: NodeJS.Timeout | undefined;
 	private persistTimer: NodeJS.Timeout | undefined;
 	private pendingSnapshotUri: vscode.Uri | undefined;
+	private currentScope = '';
+	private initialized = false;
+	/** Archivos cuya tab se cerró sin cambios: se olvidan en el próximo arranque. */
+	private readonly closedKeys = new Set<string>();
 
 	public readonly onDidChangeFile = this.onDidChangeFileEmitter.event;
 
 	public init(context: vscode.ExtensionContext) {
 		this.context = context;
+		this.currentScope = StorageDataManager.getInstance().folderScope();
 
 		const disk = this.loadFromDisk();
-		if (disk) {
+		// El caché es global (globalStorage): si se guardó bajo otro ámbito de
+		// carpeta, sus archivos son de otro proyecto y no se deben reabrir.
+		if (disk && !isForeignScope(disk.scope, this.currentScope)) {
 			for (const entry of Object.values(disk.entries)) {
 				if (entry && typeof entry.content === 'string' && entry.fsPath) {
 					this.entries.set(this.keyOf(entry.fsPath), entry);
 					this.contents.set(this.virtualUriFor(entry.fsPath).toString(), entry.content);
 				}
 			}
+			for (const key of Object.keys(disk.closed ?? {})) {
+				this.closedKeys.add(key);
+			}
+		} else if (disk) {
+			this.flushPersistNow();
 		}
 
 		context.subscriptions.push(
@@ -55,10 +71,148 @@ export class RecentFileAutosave extends Singleton implements vscode.FileSystemPr
 			vscode.workspace.registerFileSystemProvider(SB4_AUTOSAVE_SCHEME, this, {
 				isCaseSensitive: true,
 				isReadonly: false
-			})
+			}),
+			vscode.window.tabGroups?.onDidChangeTabs((event) => this.handleClosedTabs(event.closed))
 		);
 
+		this.initialized = true;
 		void this.runSweep().then(() => this.scheduleAutoRestore(context));
+	}
+
+	/**
+	 * Cambio de carpeta (juego o SB4): se olvidan las entradas cacheadas de la
+	 * carpeta anterior. Solo se borra caché: las pestañas `sb4-recent` abiertas
+	 * las cierra el usuario (guardar ahí sí es una acción suya sobre el archivo
+	 * real).
+	 */
+	public purgeForeignScope(): number {
+		this.currentScope = StorageDataManager.getInstance().folderScope();
+		if (!this.currentScope) {
+			return 0;
+		}
+		let removed = 0;
+		for (const [key, entry] of [...this.entries]) {
+			if (isPathUnderScope(entry.fsPath, this.currentScope)) {
+				continue;
+			}
+			this.forget(key);
+			removed++;
+		}
+		if (removed > 0) {
+			this.flushPersistNow();
+		}
+		return removed;
+	}
+
+	public isInitialized(): boolean {
+		return this.initialized;
+	}
+
+	/**
+	 * Reglas de sesión (ver `cache-session.ts`), antes de reabrir nada:
+	 * 0. sin carpeta abierta **ni** carpeta de juego/SB4 configurada = no hay
+	 *    ninguna evidencia de a qué proyecto pertenecen los archivos: no se
+	 *    reabre nada (ventana vacía, p. ej. el host de desarrollo de F5);
+	 * 1. entrada marcada como cerrada y **no** abierta (el workbench no la
+	 *    restauró → el usuario la cerró de verdad) = olvidada;
+	 * 2. marcada y **sí** abierta = el cierre fue el del apagado: la marca se
+	 *    descarta y la entrada sobrevive;
+	 * 3. archivo fuera de la carpeta abierta = olvidado.
+	 */
+	public applySessionRules(): number {
+		let removed = 0;
+		let discarded = 0;
+		if (workspaceRoots().length === 0 && !this.currentScope) {
+			for (const key of [...this.entries.keys()]) {
+				if (this.forget(key)) {
+					removed++;
+				}
+			}
+		} else {
+			for (const key of [...this.closedKeys]) {
+				const entry = this.entries.get(key);
+				if (!entry) {
+					this.closedKeys.delete(key);
+					discarded++;
+					continue;
+				}
+				if (isTabOpen(this.virtualUriFor(entry.fsPath).toString())) {
+					// El workbench la restauró: el cierre fue el del apagado, no del usuario.
+					this.closedKeys.delete(key);
+					discarded++;
+					continue;
+				}
+				if (this.forget(key)) {
+					removed++;
+				}
+			}
+			for (const [key, entry] of [...this.entries]) {
+				if (!belongsToWorkspace(entry.fsPath)) {
+					this.forget(key);
+					removed++;
+				}
+			}
+		}
+		// También hay que escribir cuando solo se descartaron marcas: si no, la
+		// marca sobrevive en disco y el siguiente arranque volvería a aplicarla.
+		if (removed > 0 || discarded > 0) {
+			this.flushPersistNow();
+		}
+		return removed;
+	}
+
+	private forget(key: string): boolean {
+		const entry = this.entries.get(key);
+		this.closedKeys.delete(key);
+		const had = this.entries.delete(key);
+		if (entry) {
+			this.contents.delete(this.virtualUriFor(entry.fsPath).toString());
+		}
+		return had;
+	}
+
+	/** Volver a usar el archivo (editarlo o guardarlo) cancela la marca. */
+	private rememberTouched(key: string) {
+		if (this.closedKeys.delete(key)) {
+			this.flushPersistNow();
+		}
+	}
+
+	/**
+	 * Tab `sb4-recent` cerrada por el usuario: si el texto es el mismo que el
+	 * cacheado ("sin cambios"), se marca para el próximo arranque y, si sigue
+	 * trabajando, se olvida a los 4 s. Al cerrar VS Code se cierran todas, pero el
+	 * workbench las restaura y la marca se descarta.
+	 */
+	private handleClosedTabs(closed: readonly vscode.Tab[]) {
+		for (const tab of closed) {
+			const uri = tabInputUri(tab);
+			if (uri?.scheme !== SB4_AUTOSAVE_SCHEME) {
+				continue;
+			}
+			const fsPath = this.realFsPathOf(uri);
+			if (!fsPath) {
+				continue;
+			}
+			const key = this.keyOf(fsPath);
+			const entry = this.entries.get(key);
+			if (!entry) {
+				continue;
+			}
+			const text = openDocumentText(uri.toString());
+			if (text !== undefined && text !== entry.content) {
+				continue;
+			}
+			this.closedKeys.add(key);
+			this.schedulePersist();
+			scheduleHardDrop(key, () => {
+				// Solo si sigue marcada: si el usuario reabrió el archivo, su
+				// marca ya se quitó y no se toca.
+				if (this.closedKeys.has(key) && this.forget(key)) {
+					this.flushPersistNow();
+				}
+			});
+		}
 	}
 
 	/**
@@ -74,8 +228,9 @@ export class RecentFileAutosave extends Singleton implements vscode.FileSystemPr
 		let removed = 0;
 		for (const [key, entry] of [...this.entries]) {
 			const expired = now - entry.updatedAt > ttl;
-			let gone = false;
-			if (!expired) {
+			const foreign = !isPathUnderScope(entry.fsPath, this.currentScope);
+			let gone = foreign;
+			if (!expired && !gone) {
 				try {
 					await fsp.access(entry.fsPath);
 				} catch {
@@ -83,8 +238,7 @@ export class RecentFileAutosave extends Singleton implements vscode.FileSystemPr
 				}
 			}
 			if (expired || gone) {
-				this.entries.delete(key);
-				this.contents.delete(this.virtualUriFor(entry.fsPath).toString());
+				this.forget(key);
 				removed++;
 			}
 		}
@@ -144,20 +298,19 @@ export class RecentFileAutosave extends Singleton implements vscode.FileSystemPr
 		const key = this.keyOf(entry.fsPath);
 		const virtualKey = this.virtualUriFor(entry.fsPath).toString();
 		if (this.getMode() === 'recent') {
-			for (const [k, other] of [...this.entries]) {
+			for (const k of [...this.entries.keys()]) {
 				if (k !== key) {
-					this.contents.delete(this.virtualUriFor(other.fsPath).toString());
-					this.entries.delete(k);
+					this.forget(k);
 				}
 			}
 		}
+		this.rememberTouched(key);
 		this.entries.set(key, entry);
 		this.contents.set(virtualKey, entry.content);
 		if (this.getMode() === 'all' && this.entries.size > MAX_ALL_ENTRIES) {
 			const sorted = [...this.entries.values()].sort((a, b) => b.updatedAt - a.updatedAt);
 			for (const old of sorted.slice(MAX_ALL_ENTRIES)) {
-				this.entries.delete(this.keyOf(old.fsPath));
-				this.contents.delete(this.virtualUriFor(old.fsPath).toString());
+				this.forget(this.keyOf(old.fsPath));
 			}
 		}
 	}
@@ -187,18 +340,21 @@ export class RecentFileAutosave extends Singleton implements vscode.FileSystemPr
 		}, PERSIST_DEBOUNCE_MS);
 	}
 
+	private writeQueue: Promise<void> = Promise.resolve();
+
 	private flushPersistNow() {
 		const file = this.cacheFilePath();
 		if (!file) {
 			return;
 		}
-		void (async () => {
-			try {
-				await fsp.mkdir(path.dirname(file), { recursive: true });
-				await fsp.writeFile(file, JSON.stringify({ entries: Object.fromEntries(this.entries) } satisfies AutosaveSnapshot), 'utf-8');
-			} catch {
-			}
-		})();
+		// Instantánea ya serializada y escritura atómica: dos escrituras
+		// solapadas producirían un JSON corrupto.
+		const payload = JSON.stringify({
+			scope: this.currentScope,
+			entries: Object.fromEntries(this.entries),
+			closed: Object.fromEntries([...this.closedKeys].map((key) => [key, true] as const))
+		} satisfies AutosaveSnapshot);
+		this.writeQueue = this.writeQueue.then(() => writeFileAtomic(file, payload));
 	}
 
 	private cacheFilePath(): string | undefined {
@@ -224,6 +380,7 @@ export class RecentFileAutosave extends Singleton implements vscode.FileSystemPr
 	public async clearCache(): Promise<void> {
 		this.entries.clear();
 		this.contents.clear();
+		this.closedKeys.clear();
 		this.flushPersistNow();
 	}
 
@@ -239,7 +396,13 @@ export class RecentFileAutosave extends Singleton implements vscode.FileSystemPr
 		return { count: this.entries.size, lastFile, lastUpdatedAt };
 	}
 
+	/**
+	 * Antes de reabrir se aplican las reglas de sesión (cerrada sin cambios =
+	 * olvidada; archivo fuera de la carpeta abierta = olvidado), de modo que un
+	 * archivo de otra carpeta o una tab que el usuario descartó no reaparezcan.
+	 */
 	public async restoreTabs(): Promise<void> {
+		this.applySessionRules();
 		const open = new Set(vscode.workspace.textDocuments.map((doc) => doc.uri.toString()));
 		for (const entry of this.entries.values()) {
 			const realUri = vscode.Uri.file(entry.fsPath);
@@ -322,6 +485,9 @@ export class RecentFileAutosave extends Singleton implements vscode.FileSystemPr
 	public async writeFile(uri: vscode.Uri, content: Uint8Array, _options: { create: boolean; overwrite: boolean }): Promise<void> {
 		const text = Buffer.from(content).toString('utf-8');
 		const realFsPath = this.realFsPathOf(uri);
+		if (realFsPath) {
+			this.rememberTouched(this.keyOf(realFsPath));
+		}
 		this.contents.set(uri.toString(), text);
 		if (realFsPath) {
 			this.store({ fsPath: realFsPath, content: text, updatedAt: Date.now() });

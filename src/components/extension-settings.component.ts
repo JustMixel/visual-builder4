@@ -2,8 +2,10 @@ import * as vscode from 'vscode';
 import { promises as fsp } from 'fs';
 import * as path from 'path';
 import { LocaleManager } from '@i18n';
+import { StorageDataManager } from '../managers/storage-data-manager';
 import { SyntaxColorManager } from '../managers/syntax-color-manager';
 import { RecentFileAutosave } from './recent-file-autosave.component';
+import { VirtualDocumentProvider } from './virtual-document-provider.component';
 
 type SettingsCommand =
 	| { command: 'ready' }
@@ -11,6 +13,7 @@ type SettingsCommand =
 	| { command: 'setMode'; mode: 'recent' | 'all' }
 	| { command: 'setMaxAgeDays'; maxAgeDays: number }
 	| { command: 'clearCache' }
+	| { command: 'clearTabs' }
 	| { command: 'openThemeCreator' }
 	| { command: 'openThemesFolder' }
 	| { command: 'setTheme'; path: string }
@@ -81,6 +84,8 @@ export function openSettings(context: vscode.ExtensionContext): void {
 			count: info.count,
 			lastFile: info.lastFile,
 			lastUpdatedAt: info.lastUpdatedAt,
+			tabCount: VirtualDocumentProvider.getInstance().cachedCount(),
+			scope: StorageDataManager.getInstance().folderScope(),
 			themes,
 			themeCurrent,
 			languages: LocaleManager.getInstance().getLanguages().map(lang => ({
@@ -123,6 +128,11 @@ export function openSettings(context: vscode.ExtensionContext): void {
 			void applyConfig({ 'autosave.maxAgeDays': message.maxAgeDays });
 		} else if (message.command === 'clearCache') {
 			void autosave.clearCache().then(() => {
+				void sendState();
+				panel.webview.postMessage({ command: 'status', ok: true });
+			});
+		} else if (message.command === 'clearTabs') {
+			void VirtualDocumentProvider.getInstance().clearCacheAndCloseTabs().then(() => {
 				void sendState();
 				panel.webview.postMessage({ command: 'status', ok: true });
 			});
@@ -295,8 +305,18 @@ function getHtml(t: (key: string, params?: Record<string, string | number>) => s
 			</div>
 			<div class="days"><input type="number" id="maxAgeDays" min="0" max="365" step="1" value="7"></div>
 		</div>
+		<div class="row">
+			<div class="label">
+				<div class="name">${t('st.scopeLabel')}</div>
+				<div class="desc" id="cacheScope">${t('st.cacheScopeNone')}</div>
+			</div>
+		</div>
 		<div class="info" id="cacheInfo">${t('st.cacheEmpty')}</div>
-		<div class="buttons"><button class="btn danger" id="clearCache">${t('st.clearCache')}</button></div>
+		<div class="info" id="tabsInfo">${t('st.tabsInfo', { n: '0' })}</div>
+		<div class="buttons">
+			<button class="btn danger" id="clearCache">${t('st.clearCache')}</button>
+			<button class="btn danger" id="clearTabs">${t('st.clearTabs')}</button>
+		</div>
 	</div>
 	<div class="status" id="status">${t('st.statusReady')}</div>
 	<script>
@@ -310,6 +330,8 @@ function getHtml(t: (key: string, params?: Record<string, string | number>) => s
 			const vscode = acquireVsCodeApi();
 			const enabledEl = document.getElementById('autosaveEnabled');
 			const infoEl = document.getElementById('cacheInfo');
+			const tabsEl = document.getElementById('tabsInfo');
+			const scopeEl = document.getElementById('cacheScope');
 			const statusEl = document.getElementById('status');
 			const daysEl = document.getElementById('maxAgeDays');
 			const themeEl = document.getElementById('themeSelect');
@@ -347,6 +369,10 @@ function getHtml(t: (key: string, params?: Record<string, string | number>) => s
 				} else {
 					infoEl.textContent = t('st.cacheEmpty');
 				}
+				tabsEl.textContent = t('st.tabsInfo', { n: String(msg.tabCount || 0) });
+				scopeEl.textContent = msg.scope
+					? t('st.cacheScope', { folder: msg.scope })
+					: t('st.cacheScopeNone');
 				const themeOptions = [{ value: '', label: t('st.themeDefault') }].concat(
 					(msg.themes || []).map(theme => ({ value: theme.path, label: theme.label }))
 				);
@@ -374,6 +400,7 @@ function getHtml(t: (key: string, params?: Record<string, string | number>) => s
 			});
 
 			document.getElementById('clearCache').addEventListener('click', () => vscode.postMessage({ command: 'clearCache' }));
+			document.getElementById('clearTabs').addEventListener('click', () => vscode.postMessage({ command: 'clearTabs' }));
 			document.getElementById('openThemeCreator').addEventListener('click', () => vscode.postMessage({ command: 'openThemeCreator' }));
 			document.getElementById('openThemesFolder').addEventListener('click', () => vscode.postMessage({ command: 'openThemesFolder' }));
 			document.getElementById('openLanguagesFolder').addEventListener('click', () => vscode.postMessage({ command: 'openLanguagesFolder' }));

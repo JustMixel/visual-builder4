@@ -28,7 +28,7 @@ export class OpcodesSearch extends Singleton {
 
             this.webViewManager = new WebViewManager(this.baseProvider.context, 'src/views/opcodes');
 
-            const iconPath = this.webViewManager.getFileUri(this.baseProvider.context.asAbsolutePath('images/logo.jpg'));
+            const iconPath = this.webViewManager.getFileUri(this.baseProvider.context.asAbsolutePath('images/language-icon-16.png'));
 
             this.webViewManager.createPanel('opcodes-view', LocaleManager.getInstance().t('ow.panelTitle'), iconPath);
 
@@ -81,7 +81,11 @@ export class OpcodesSearch extends Singleton {
                 let commandFormat = command.format?.[this.commandType];
 
                 if (command.attrs?.isUnsupported || command.attrs?.isNop) {
-                    commandFormat = `<s>${commandFormat}</s>`;
+                    const reason = command.attrs.isUnsupported
+                        ? LocaleManager.getInstance().t('ow.tooltipUnsupported')
+                        : LocaleManager.getInstance().t('ow.tooltipNop');
+                    const safeReason = reason.replace(/"/g, '&quot;');
+                    commandFormat = `<s title="${safeReason}">${commandFormat}</s>`;
                 }
 
                 return `<div class="opcode-item">${commandFormat}</div>`;

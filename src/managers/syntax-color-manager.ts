@@ -28,6 +28,7 @@ const DEFAULT_STYLES: Record<string, SyntaxColorStyle> = {
 	models: { color: '#B8D7A3' },
 	classes: { color: '#4AAE98' },
 	commands: { color: '#DBDCAC' },
+	opcodes: { color: '#DCDCAA' },
 	directives: { color: '#FFFF00' },
 	constants: { color: '#DBDCAC' },
 	enums: { color: '#B8D7A3' },
@@ -83,7 +84,7 @@ export class SyntaxColorManager extends Singleton {
 	private iniPath?: string;
 	private watchers: vscode.FileSystemWatcher[] = [];
 	private reloading = false;
-	private onChange?: () => void;
+	private onChangeHandlers: Array<() => void> = [];
 	private extensionPath = '';
 	private globalStoragePath = '';
 	private t = (key: string, params?: Record<string, string>) => LocaleManager.getInstance().t(key, params);
@@ -91,7 +92,9 @@ export class SyntaxColorManager extends Singleton {
 	public init(context: vscode.ExtensionContext, onChange?: () => void) {
 		this.extensionPath = context.extensionUri.fsPath;
 		this.globalStoragePath = context.globalStorageUri.fsPath;
-		this.onChange = onChange;
+		if (onChange) {
+			this.onChangeHandlers.push(onChange);
+		}
 
 		// Asegura el tema por defecto (vb4-colors.ini) y migra el tema personal
 		// legacy (sb4-colors.ini) a un archivo de tema propio.
@@ -218,6 +221,22 @@ export class SyntaxColorManager extends Singleton {
 		return target;
 	}
 
+	public onDidChange(handler: () => void): () => void {
+		this.onChangeHandlers.push(handler);
+		return () => {
+			const index = this.onChangeHandlers.indexOf(handler);
+			if (index >= 0) {
+				this.onChangeHandlers.splice(index, 1);
+			}
+		};
+	}
+
+	public notify(): void {
+		for (const handler of this.onChangeHandlers) {
+			handler();
+		}
+	}
+
 	public async reload() {
 		// Guarda contra recursión: el onChange dispara provider.reload() que
 		// vuelve a llamar a este reload().
@@ -244,7 +263,7 @@ export class SyntaxColorManager extends Singleton {
 
 			// Refresco inmediato: se repintan al momento las decorations de
 			// los editores visibles (sin depender de watchers ni debounce).
-			this.onChange?.();
+			this.notify();
 		} finally {
 			this.reloading = false;
 		}
@@ -980,16 +999,31 @@ export class SyntaxColorManager extends Singleton {
 		return lines.join('\n') + '\n';
 	}
 
+	/**
+	 * Resuelve una categoría del .ini a la clave canónica de `DEFAULT_STYLES`.
+	 * Los .ini pueden venir en camelCase (`keywordsIf`) o todo en minúsculas
+	 * (`keywordsif`, como los temas de SB4); ambas formas deben apuntar a la
+	 * misma categoría.
+	 */
+	private canonicalCategory(rawCategory: string): string | undefined {
+		const normalized = rawCategory.toLowerCase();
+		for (const category of this.getCategories()) {
+			if (category.toLowerCase() === normalized) {
+				return category;
+			}
+		}
+		return undefined;
+	}
+
 	private mapThemeCategory(rawCategory: string): string | undefined {
-		const known = this.getCategories();
-		if (known.includes(rawCategory)) {
-			return rawCategory;
+		const canonical = this.canonicalCategory(rawCategory);
+		if (canonical) {
+			return canonical;
 		}
 
 		const aliases: Record<string, string> = {
 			text: 'comments',
 			globals: 'variables',
-			opcodes: 'commands',
 			'key words': 'keywords'
 		};
 
@@ -1063,7 +1097,8 @@ export class SyntaxColorManager extends Singleton {
 				continue;
 			}
 
-			const category = key.slice(0, dot);
+			const rawCategory = key.slice(0, dot);
+			const category = this.canonicalCategory(rawCategory) ?? rawCategory;
 			const prop = key.slice(dot + 1);
 
 			let style = this.scheme.get(category);
@@ -1096,7 +1131,7 @@ export class SyntaxColorManager extends Singleton {
 		}
 		this.watchers = [];
 
-		if (!filePath || !this.onChange) {
+		if (!filePath || this.onChangeHandlers.length === 0) {
 			return;
 		}
 
@@ -1107,7 +1142,7 @@ export class SyntaxColorManager extends Singleton {
 			true
 		);
 
-		watcher.onDidChange(() => this.onChange?.());
+		watcher.onDidChange(() => void this.reload());
 		this.watchers.push(watcher);
 	}
 }

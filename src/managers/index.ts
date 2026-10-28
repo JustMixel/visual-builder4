@@ -4,6 +4,7 @@ export * from './game-folder-manager';
 export * from './gta-version-manager';
 export * from './html-format-color-manager';
 export * from './language-manager';
+export * from './sbl-class-compat';
 export * from './storage-data-manager';
 export * from './syntax-color-manager';
 export * from './webview-manager';

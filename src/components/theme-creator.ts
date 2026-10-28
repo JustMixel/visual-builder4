@@ -21,8 +21,8 @@ const STYLE_PROPS: Array<{ prop: 'bold' | 'italic' | 'underline' | 'strikethroug
 /**
  * Ejemplo de código SB para el pane de vista previa. Cada token indica su
  * categoría (c). Los tokens son fieles al clasificador real:
- *  - plainText: código numérico del opcode ("0005:") y nombres sueltos de
- *    opcodes (wait, load_scene, create_char...) sin categoría.
+ *  - opcodes: código numérico del opcode ("0005:") y nombres sueltos de
+ *    opcodes SBL/Legacy (wait, load_scene, create_char...).
  *  - keywordsIf: if/then/else/end (condicionales).
  *  - keywordsSwitch: switch/case/default.
  *  - keywordsLoop: while/for/repeat/until/do (+break/continue/return).
@@ -37,21 +37,21 @@ const SAMPLE_CODE: Array<Array<{ t: string; c: string }>> = [
 	[{ t: '{$CLEO include}', c: 'directives' }],
 	[{ t: '// courier route: 3 colored exits', c: 'comments' }],
 	[{ t: ':ROUTE_START', c: 'labels' }],
-	[{ t: 'wait ', c: 'plainText' }, { t: '0', c: 'numbers' }],
+	[{ t: 'wait ', c: 'opcodes' }, { t: '0', c: 'numbers' }],
 	[{ t: 'if', c: 'keywordsIf' }, { t: ' $SOME_FLAG', c: 'variables' }, { t: ' ==', c: 'symbols' }, { t: ' 1', c: 'numbers' }, { t: ' then', c: 'keywordsIf' }],
 	[{ t: 'switch', c: 'keywordsSwitch' }, { t: ' 0@', c: 'variables' }],
 	[{ t: 'case', c: 'keywordsSwitch' }, { t: ' 3', c: 'numbers' }, { t: ':', c: 'labels' }],
 	[{ t: 'while', c: 'keywordsLoop' }, { t: ' true', c: 'keywordsBoolean' }],
 	[{ t: 'repeat', c: 'keywordsLoop' }, { t: ' ', c: 'plainText' }, { t: 'until', c: 'keywordsLoop' }],
 	[{ t: 'for', c: 'keywordsLoop' }, { t: ' 0@', c: 'variables' }, { t: ' to', c: 'keywordsLoop' }, { t: ' 10', c: 'numbers' }],
-	[{ t: '004D: ', c: 'plainText' }, { t: 'jump_if_false', c: 'keywordsIf' }, { t: ' @MAIN_4068', c: 'labels' }],
+	[{ t: '004D: ', c: 'opcodes' }, { t: 'jump_if_false', c: 'keywordsIf' }, { t: ' @MAIN_4068', c: 'labels' }],
 	[{ t: 'jf', c: 'keywordsIf' }, { t: ' @MAIN_4068', c: 'labels' }],
-	[{ t: '0002: ', c: 'plainText' }, { t: 'goto', c: 'keywordsLoop' }, { t: ' @ROUTE_START', c: 'labels' }],
-	[{ t: '0005:', c: 'plainText' }, { t: ' $COUNTER', c: 'variables' }, { t: ' +=', c: 'symbols' }, { t: ' 1', c: 'numbers' }],
-	[{ t: '0861:', c: 'plainText' }, { t: ' 0@', c: 'variables' }, { t: ' +=', c: 'symbols' }, { t: ' offset', c: 'plainText' }, { t: ' 1', c: 'numbers' }, { t: ' 2', c: 'numbers' }, { t: ' 3', c: 'numbers' }, { t: ' ', c: 'plainText' }, { t: '90.5', c: 'numbers' }],
-	[{ t: 'load_scene ', c: 'plainText' }, { t: '"las2.img"', c: 'strings' }],
-	[{ t: 'create_char ', c: 'plainText' }, { t: 'CivMale', c: 'enums' }, { t: ' #BMX', c: 'models' }],
-	[{ t: '0407:', c: 'plainText' }, { t: ' char', c: 'classes' }, { t: '.', c: 'plainText' }, { t: 'IsInAir', c: 'commands' }, { t: ' $PLAYER_ACTOR', c: 'variables' }],
+	[{ t: '0002: ', c: 'opcodes' }, { t: 'goto', c: 'keywordsLoop' }, { t: ' @ROUTE_START', c: 'labels' }],
+	[{ t: '0005:', c: 'opcodes' }, { t: ' $COUNTER', c: 'variables' }, { t: ' +=', c: 'symbols' }, { t: ' 1', c: 'numbers' }],
+	[{ t: '0861:', c: 'opcodes' }, { t: ' 0@', c: 'variables' }, { t: ' +=', c: 'symbols' }, { t: ' offset', c: 'plainText' }, { t: ' 1', c: 'numbers' }, { t: ' 2', c: 'numbers' }, { t: ' 3', c: 'numbers' }, { t: ' ', c: 'plainText' }, { t: '90.5', c: 'numbers' }],
+	[{ t: 'load_scene ', c: 'opcodes' }, { t: '"las2.img"', c: 'strings' }],
+	[{ t: 'create_char ', c: 'opcodes' }, { t: 'CivMale', c: 'enums' }, { t: ' #BMX', c: 'models' }],
+	[{ t: '0407:', c: 'opcodes' }, { t: ' char', c: 'classes' }, { t: '.', c: 'plainText' }, { t: 'IsInAir', c: 'commands' }, { t: ' $PLAYER_ACTOR', c: 'variables' }],
 	[{ t: '[var', c: 'plainText' }, { t: ' handle', c: 'variables' }, { t: ': ', c: 'plainText' }, { t: 'Char', c: 'classes' }, { t: ']', c: 'plainText' }],
 	[{ t: 'end', c: 'keywordsIf' }]
 ];

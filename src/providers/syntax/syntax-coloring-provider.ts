@@ -22,11 +22,24 @@ const CATEGORY_NUMBERS = 'numbers';
 const CATEGORY_STRINGS = 'strings';
 const CATEGORY_CLASSES = 'classes';
 const CATEGORY_COMMANDS = 'commands';
+const CATEGORY_OPCODES = 'opcodes';
 const CATEGORY_ENUMS = 'enums';
 const CATEGORY_MODELS = 'models';
 const CATEGORY_DIRECTIVES = 'directives';
 const CATEGORY_PLAINTEXT = 'plainText';
 const CATEGORY_SYMBOLS = 'symbols';
+
+/**
+ * Categorías que no deben ser tapadas por rangos posteriores (direcciones de
+ * opcode, números hexadecimales, símbolos...). En la burbuja y en el editor un
+ * comentario o un string siempre manda sobre el texto que contiene.
+ */
+const PROTECTED_CATEGORIES = new Set([CATEGORY_COMMENTS, CATEGORY_STRINGS, CATEGORY_DIRECTIVES]);
+
+export interface HighlightSegment {
+	text: string;
+	category?: string;
+}
 
 // Misma lista de palabras clave que usa la gramática (syntax/sb4.tm-language.json).
 export const KEYWORDS = new Set([
@@ -160,32 +173,129 @@ export class SyntaxColoringProvider extends Singleton {
 	private className = new Set<string>();
 	private enumNames = new Set<string>();
 	private opcodeNames = new Set<string>();
+	private initialized = false;
+	private initializing = false;
+	private reloading = false;
 
 	// Errores de "variable declarada con palabra reservada" (int goto, var
 	// jf: int, [var end: int]...). Se re-setean en cada re-análisis completo.
 	private diagnosticCollection = vscode.languages.createDiagnosticCollection('sb4-reserved-name');
 
 	public async init() {
-		this.colorManager.init(this.baseProvider.context, () => { void this.reload(); });
+		this.initializing = true;
+		this.colorManager.init(this.baseProvider.context, () => {
+			if (!this.initializing) {
+				void this.reload();
+			}
+		});
 		await this.colorManager.reload();
 		this.buildLookups();
 		this.rebuildDecorations();
 		this.registerListeners();
 		this.applyToVisibleEditors();
+		this.initialized = true;
+		try {
+			this.colorManager.notify();
+		} finally {
+			this.initializing = false;
+		}
+	}
+
+	public isInitialized(): boolean {
+		return this.initialized;
+	}
+
+	/**
+	 * Analiza un conjunto de líneas independientes (la burbuja) y devuelve
+	 * segmentos listos para pintar en el webview. Mantiene el estado de
+	 * comentarios de bloque/llaves y las variables declaradas entre líneas,
+	 * igual que el coloreo del editor, sin tocar decoraciones ni diagnósticos.
+	 */
+	public highlightLines(lines: string[]): HighlightSegment[][] {
+		if (!this.initialized || lines.length === 0) {
+			return lines.map(() => []);
+		}
+
+		const declared = this.collectDeclaredVars(lines.join('\n'));
+		const result: HighlightSegment[][] = [];
+		let inBlock = false;
+		let inBrace = false;
+		let prevDot = false;
+
+		for (const line of lines) {
+			const render = this.analyzeLine(line, inBlock, inBrace, prevDot, declared);
+			inBlock = render.blockOut;
+			inBrace = render.braceOut;
+			prevDot = render.endsWithDot;
+			result.push(this.toSegments(line, render.categories));
+		}
+
+		return result;
+	}
+
+	private toSegments(text: string, categories: Map<string, [number, number][]>): HighlightSegment[] {
+		if (text.length === 0) {
+			return [];
+		}
+
+		const perChar = new Array<string | undefined>(text.length);
+		const ranges: Array<{ start: number; end: number; category: string }> = [];
+		for (const [category, rels] of categories) {
+			for (const [start, end] of rels) {
+				if (end > start) {
+					ranges.push({ start, end, category });
+				}
+			}
+		}
+		ranges.sort((a, b) => a.start - b.start || a.end - b.end);
+
+		for (const range of ranges) {
+			const start = Math.max(0, range.start);
+			const end = Math.min(text.length, range.end);
+			for (let i = start; i < end; i++) {
+				const current = perChar[i];
+				if (!current || (!PROTECTED_CATEGORIES.has(current) && range.category !== CATEGORY_PLAINTEXT)) {
+					perChar[i] = range.category;
+				}
+			}
+		}
+
+		const segments: HighlightSegment[] = [];
+		let i = 0;
+		while (i < text.length) {
+			const category = perChar[i];
+			let j = i + 1;
+			while (j < text.length && perChar[j] === category) {
+				j++;
+			}
+			segments.push({ text: text.slice(i, j), category });
+			i = j;
+		}
+
+		return segments;
 	}
 
 	public async reload() {
-		await this.colorManager.reload();
-		this.buildLookups();
-		this.rebuildDecorations();
-		this.paints.clear();
-		this.applyToVisibleEditors();
+		if (this.reloading) {
+			return;
+		}
+		this.reloading = true;
+		try {
+			await this.colorManager.reload();
+			this.buildLookups();
+			this.rebuildDecorations();
+			this.paints.clear();
+			this.applyToVisibleEditors();
+			this.colorManager.notify();
+		} finally {
+			this.reloading = false;
+		}
 	}
 
 	private buildLookups() {
 		// La categoría "commands" colorea SOLO los métodos de clase (el miembro
-		// de "char.IsInAir" / "camera.Shake"), no los nombres sueltos de
-		// opcodes (wait, load_scene, create_char) que van sin color.
+		// de "char.IsInAir" / "camera.Shake"). Los nombres sueltos de opcodes
+		// (wait, load_scene, create_char) usan la categoría "opcodes".
 		//
 		// Fallback integrado: si la librería del juego no está cargada (falta
 		// carpeta/versión de SB4 en la statusbar), las clases (Text, Char,
@@ -280,12 +390,7 @@ export class SyntaxColoringProvider extends Singleton {
 		const paint = this.paints.get(key);
 
 		// Cambios ESTRUCTURALES (insertar/borrar líneas, pegar un bloque con
-		// saltos de línea): las decoration del texto previo quedan ancladas a
-		// sus offsets viejos y, mientras corre el debounce, se estiran sobre
-		// el texto NUEVO con colores incorrectos (ej. el pegado que parece
-		// "todo rojo" y luego se corrige). Repintar DE INMEDIATO elimina esa
-		// ventana; la rapidez se mantiene porque el análisis completo ya es el
-		// que tocaría hacer igualmente 16 ms después.
+		// saltos de línea): repintar de inmediato para evitar parpadeo.
 		if (paint &&
 			(event.document.lineCount !== paint.lines.length ||
 				event.contentChanges.some(ch => ch.range.start.line !== ch.range.end.line || /[\r\n]/.test(ch.text)))) {
@@ -295,6 +400,13 @@ export class SyntaxColoringProvider extends Singleton {
 		}
 
 		this.clearTimer(key);
+		if (paint) {
+			// Edición simple por carácter: repintado síncrono e inmediato
+			// para sensación lo más cercana posible a Sanny Builder.
+			this.repaintChangedDocument(event);
+			return;
+		}
+
 		this.debounceTimers.set(key, setTimeout(() => {
 			this.debounceTimers.delete(key);
 			this.repaintChangedDocument(event);
@@ -376,6 +488,7 @@ export class SyntaxColoringProvider extends Singleton {
 				for (const [category, decorationType] of this.decorations) {
 					editor.setDecorations(decorationType, target.catRanges.get(category) ?? []);
 				}
+				break;
 			}
 		}
 	}
@@ -558,6 +671,24 @@ export class SyntaxColoringProvider extends Singleton {
 				i = close + 1;
 				continue;
 			}
+			// Los strings pueden contener "//", "/*" o "{" (rutas, textos...):
+			// se saltan completos para no abrir un comentario por error.
+			if (lineText[i] === '"' || lineText[i] === "'") {
+				const quote = lineText[i];
+				i++;
+				while (i < len) {
+					if (lineText[i] === '\\') {
+						i += 2;
+						continue;
+					}
+					if (lineText[i] === quote) {
+						i++;
+						break;
+					}
+					i++;
+				}
+				continue;
+			}
 			if (lineText[i] === '/' && lineText[i + 1] === '/') {
 				addExcluded(CATEGORY_COMMENTS, i, len);
 				break;
@@ -592,14 +723,25 @@ export class SyntaxColoringProvider extends Singleton {
 			i++;
 		}
 
-		// --- Strings (solo como bloqueadores de símbolos; los tokens de
-		// strings se pintan con el tokenizer).
+		// Los rangos de comentario detectados hasta aquí mandan sobre todo lo
+		// que venga después (direcciones, números, directivas...). Los strings
+		// se añaden a la misma lista protegida: un "0x10" o un "0001:" dentro
+		// de un string pertenece al string, no a su categoría.
+		const protectedRanges: { start: number; end: number }[] = exclusions.slice();
+		const isProtected = (start: number, end: number) =>
+			protectedRanges.some(range => start < range.end && end > range.start);
+
+		// --- Strings (bloqueadores de símbolos y rangos protegidos; los
+		// tokens de strings se pintan con el tokenizer).
 		const stringRe = /"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'/g;
 		const symbolBlockers: { start: number; end: number }[] = [];
 		stringRe.lastIndex = 0;
 		for (const match of lineText.matchAll(stringRe)) {
 			const start = match.index ?? 0;
-			symbolBlockers.push({ start, end: start + match[0].length });
+			const end = start + match[0].length;
+			const range = { start, end };
+			symbolBlockers.push(range);
+			protectedRanges.push(range);
 		}
 
 		// --- Números NEGATIVOS: el signo '-' ya lo incluye el token del número
@@ -618,7 +760,10 @@ export class SyntaxColoringProvider extends Singleton {
 		hexRe.lastIndex = 0;
 		for (const match of lineText.matchAll(hexRe)) {
 			const start = match.index ?? 0;
-			addExcluded(CATEGORY_NUMBERS, start, start + match[0].length);
+			const end = start + match[0].length;
+			if (!isProtected(start, end)) {
+				addExcluded(CATEGORY_NUMBERS, start, end);
+			}
 		}
 
 		// --- Directivas: {$...}
@@ -626,14 +771,17 @@ export class SyntaxColoringProvider extends Singleton {
 		directiveRe.lastIndex = 0;
 		for (const match of lineText.matchAll(directiveRe)) {
 			const start = match.index ?? 0;
-			addExcluded(CATEGORY_DIRECTIVES, start, start + match[0].length);
+			const end = start + match[0].length;
+			if (!isProtected(start, end)) {
+				addExcluded(CATEGORY_DIRECTIVES, start, end);
+			}
 		}
 
-		// --- Dirección de opcode al inicio: texto base (plainText), nunca
-		// command (solo los métodos de clase, char.IsInAir, llevan commands).
+		// --- Dirección de opcode al inicio (Legacy): "0001:" se pinta como
+		// opcode, igual que el nombre SBL de la misma línea.
 		const addressMatch = /^(\s*[0-9A-Fa-f]{2,4}\s*:)/.exec(lineText);
-		if (addressMatch) {
-			addExcluded(CATEGORY_PLAINTEXT, 0, addressMatch[1].length);
+		if (addressMatch && !isProtected(0, addressMatch[1].length)) {
+			addExcluded(CATEGORY_OPCODES, 0, addressMatch[1].length);
 		}
 
 		// --- Declaraciones [var nombre: Tipo] (nombre puede ser "0@", "$var"
@@ -643,6 +791,9 @@ export class SyntaxColoringProvider extends Singleton {
 		for (const match of lineText.matchAll(varDeclRe)) {
 			const start = match.index ?? 0;
 			const end = start + match[0].length;
+			if (isProtected(start, end)) {
+				continue;
+			}
 			exclude(start, end);
 
 			const nameOffset = start + match[0].indexOf(match[1]);
@@ -778,15 +929,17 @@ export class SyntaxColoringProvider extends Singleton {
 					return CATEGORY_VARIABLES;
 				}
 
-				// Nombres sueltos de opcodes (wait, goto, load_scene,
-				// create_char...) van como texto base, no como commands/enums.
+				// Nombres de opcodes SBL/Legacy reconocidos en la librería del
+				// juego (wait, load_scene, create_char...). Tienen su propia
+				// categoría para no confundirlos con métodos de clase.
 				if (this.opcodeNames.has(word)) {
-					return CATEGORY_PLAINTEXT;
+					return CATEGORY_OPCODES;
 				}
 
 				// Los métodos de clase (member) SOLO se colorean como commands
 				// cuando son acceso real: char.IsInAir. Un miembro suelto
-				// (jump, IsInAir...) es un nombre de opcode → texto base.
+				// (IsInAir...) cae a texto base; los nombres de opcode ya se
+				// resolvieron arriba como opcodes.
 				//
 				// ORDEN IMPORTANTE: la clase se chequea ANTES que el miembro.
 				// Hay miembros cuyo nombre coincide con una CLASE (File,
@@ -806,8 +959,8 @@ export class SyntaxColoringProvider extends Singleton {
 					return CATEGORY_ENUMS;
 				}
 
-				// Texto base sin relación con objetos (nombres de opcodes
-				// sueltos como wait/load_scene/create_char, etc.).
+				// Texto base sin relación con objetos (identificadores que no
+				// son keyword, opcode, clase, miembro ni enum).
 				return CATEGORY_PLAINTEXT;
 			}
 
