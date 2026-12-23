@@ -5,10 +5,12 @@ import * as iconv from 'iconv-lite';
 import * as os from 'os';
 import * as path from 'path';
 import * as vscode from 'vscode';
-import { FolderManager, GameFolderManager, GtaVersionManager, StorageDataManager } from '@managers';
+import { FolderManager, GameFolderManager, GtaVersionManager, SblClassCompatManager, StorageDataManager } from '@managers';
 import { LocaleManager } from '@i18n';
 import { SyntaxColoringProvider } from '@providers';
 import { CompilerTools } from './compiler-tools';
+import { OwnBackend, OWN_BACKEND_MODE } from './own-backend';
+import { extractEmbeddedSource } from '../decompiler/binreader';
 import { SB4_VIRTUAL_SCHEME, VirtualDocumentProvider } from '@components';
 
 export enum ExecuteType {
@@ -34,6 +36,7 @@ export abstract class CommandBase extends Singleton implements vscode.Disposable
     private storageDataManager: StorageDataManager = StorageDataManager.getInstance();
     private gtaVersionManager: GtaVersionManager = GtaVersionManager.getInstance();
     private virtualDocProvider: VirtualDocumentProvider = VirtualDocumentProvider.getInstance();
+    private sblClassCompat: SblClassCompatManager = SblClassCompatManager.getInstance();
 
     private folderManager: FolderManager = FolderManager.getInstance();
 
@@ -168,6 +171,57 @@ private async getCompileTarget(): Promise<{ input: string; output: string } | un
         await this.storageDataManager.set(StorageKey.CompileExtPref, prefs);
     }
 
+    /**
+     * ¿El fuente tiene al menos una sentencia que sanny pueda compilar?
+     *
+     * Con un fuente sin sentencias (vacío, en blanco o solo comentarios) sanny
+     * NO avisa por `compile.log`: escribe igual un `.scm`/`.cs` de relleno con
+     * cabecera SBF válida (149 B en `sa_sbl`, 85 B en `vc_sbl`) y sale con 0.
+     * Como el relleno pesa casi lo mismo que un script legítimo mínimo
+     * (154 B), el tamaño NO los distingue, así que el relleno se cuela como
+     * "salida válida" y se entrega al juego. Se descarta por el lado del
+     * fuente, que sí se puede juzgar con certeza.
+     *
+     * Solo se quitan comentarios (de línea, de llave y de bloque, este último
+     * con estado entre líneas) y directivas `{$...}`: cualquier otra línea no
+     * vacía es una sentencia y da por bueno el fuente, así que un script
+     * legítimo nunca queda bloqueado por esta comprobación.
+     */
+    private hasCompilableStatement(text: string): boolean {
+        let inBlockComment = false;
+
+        for (const raw of text.split(/\r?\n/)) {
+            let line = '';
+            for (let i = 0; i < raw.length; i++) {
+                if (inBlockComment) {
+                    if (raw.startsWith('*/', i)) {
+                        inBlockComment = false;
+                        i++;
+                    }
+                    continue;
+                }
+                if (raw.startsWith('/*', i)) {
+                    inBlockComment = true;
+                    i++;
+                    continue;
+                }
+                if (raw.startsWith('//', i)) {
+                    break;
+                }
+                line += raw[i];
+            }
+
+            // `{ ... }` es comentario de una línea en SBL, pero `{$CLEO .cs}`
+            // es una directiva: se descarta igual, ninguna de las dos compila.
+            line = line.replace(/\{[^{}]*\}/g, '').trim();
+            if (line !== '' && !line.startsWith('{$')) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     private async execute() {
         this.temporarySourceSwapped = false;
 
@@ -215,7 +269,18 @@ private async getCompileTarget(): Promise<{ input: string; output: string } | un
 					// diálogo ni se tocan las pestañas (evita que el editor
 					// "edite solo" borrando cambios al vaciar/deshacer).
 					const tempSource = path.join(os.tmpdir(), `sb4-src-${process.pid}-${Date.now()}.sb`);
-					this.temporarySourceContent = editor.document.getText();
+					const text = editor.document.getText();
+					if (!this.hasCompilableStatement(text)) {
+						const lostSource = !this.virtualDocProvider.hasContent(editor.document.uri);
+						vscode.window.showErrorMessage(this.t('cb.virtualSourceEmpty', {
+							output: path.basename(rememberedOutput),
+							detail: lostSource ? this.t('cb.virtualSourceEmptyLost') : this.t('cb.virtualSourceEmptyBlanked')
+						}));
+						this.log(`compile bloqueado: pestaña virtual ${editor.document.uri.toString()} sin código (caché ${lostSource ? 'sin contenido' : 'contenido vacío'})`);
+						return;
+					}
+					this.virtualDocProvider.setContent(editor.document.uri, text);
+					this.temporarySourceContent = text;
 					this.temporarySourcePath = tempSource;
 					await fsp.writeFile(tempSource, this.temporarySourceContent, 'utf-8');
 					filePath = tempSource;
@@ -223,6 +288,11 @@ private async getCompileTarget(): Promise<{ input: string; output: string } | un
 				} else {
 					const tempSource = path.join(os.tmpdir(), `sb4-src-${process.pid}-${Date.now()}.sb`);
 					this.temporarySourceContent = editor.document.getText();
+					if (!this.hasCompilableStatement(this.temporarySourceContent)) {
+						this.log('compile bloqueado: la pestaña sin nombre no tiene sentencias');
+						vscode.window.showErrorMessage(this.t('cb.sourceEmpty'));
+						return;
+					}
 					await fsp.writeFile(tempSource, this.temporarySourceContent, 'utf-8');
 
 					const outputUri = await vscode.window.showSaveDialog({
@@ -259,6 +329,12 @@ private async getCompileTarget(): Promise<{ input: string; output: string } | un
                 // Compilar el contenido en disco: guardar antes si la pestaña
                 // está sucia, para que sanny compile lo que se ve.
                 if (editor.document.isDirty && !await editor.document.save()) {
+                    return;
+                }
+
+                if (!this.hasCompilableStatement(editor.document.getText())) {
+                    this.log(`compile bloqueado: ${path.basename(editor.document.uri.fsPath)} no tiene sentencias`);
+                    vscode.window.showErrorMessage(this.t('cb.sourceEmpty'));
                     return;
                 }
 
@@ -307,7 +383,24 @@ if (logPath !== null) {
 			await fsp.unlink(logPath).catch(() => { });
 		}
 
-		const started = Date.now();
+        const started = Date.now();
+
+        // Selección de backend (M5): `sb4.compiler.backend` decide entre el
+        // compilador propio (sin sanny.exe, síncrono y determinista) y sanny.
+        // El modo debe ser SA: es el único que el propio soporta hoy.
+        const useOwnBackend = this.usesOwnBackend();
+
+        // La capa de compatibilidad clásico→SBL se registra en el mode.xml de
+        // cada modo SBL, un archivo que sanny reescribe al salir: si el include
+        // ya no está, TODOS los nombres clásicos dan `Unknown directive
+        // AudioStream.PerformAction(...)` sin más pista. Se repara antes de
+        // compilar en vez de esperar al próximo arranque de la ventana.
+        // (Solo aplica al backend sanny: el propio no lee mode.xml.)
+        if (!useOwnBackend && this.executeType === ExecuteType.COMPILE
+            && await this.sblClassCompat.ensureLayer()) {
+            this.log('capa de compatibilidad SBL reparada antes de compilar');
+        }
+
 
 		// Backup del binario previo ANTES de lanzar sanny: en éxito se descarta
 		// al terminar, en error se restaura (el compilado roto no llega al juego).
@@ -320,7 +413,9 @@ if (logPath !== null) {
 				location: vscode.ProgressLocation.Window,
 				title: this.t(executeOptions.operationTitle),
 				cancellable: false
-			}, () => this.runCompilerProcess(logPath, filePath, outputPath, folderPath, args, started, swapActiveTab, sourceUri));
+			}, () => useOwnBackend
+				? this.runOwnOperation(filePath, outputPath, swapActiveTab, sourceUri, started)
+				: this.runCompilerProcess(logPath, filePath, outputPath, folderPath, args, started, swapActiveTab, sourceUri));
 		} finally {
 			// El fuente temporal (tab sin nombre) ya no se necesita: el
 			// contenido quedó en la pestaña virtual del compilado.
@@ -345,23 +440,155 @@ if (logPath !== null) {
 		return `(${elapsedMs}ms)`;
 	}
 
+	/**
+	 * Lanza `sanny.exe` y devuelve una promesa que se resuelve cuando el
+	 * resultado está juzgado. `sanny.exe` no tiene modo headless
+	 * (sannybuilder/dev#399): su ventana puede parpadear al compilar.
+	 * `windowsHide` aplica SW_HIDE vía STARTUPINFO (igual que el wrapper VBS)
+	 * pero sin el ~1.1s de arranque de cscript.exe, así que el proceso se lanza
+	 * directo y es más rápido.
+	 */
 	private async runCompilerProcess(logPath: string | null, filePath: string, outputPath: string | undefined, folderPath: string, args: string[], started: number, swapActiveTab: boolean, sourceUri?: vscode.Uri): Promise<void> {
-		// sanny.exe no tiene modo headless (sannybuilder/dev#399): su ventana
-		// puede parpadear al compilar. `windowsHide` aplica SW_HIDE vía
-		// STARTUPINFO (igual que el wrapper VBS) pero sin el ~1.1s de arranque
-		// de cscript.exe, así que el proceso se lanza directo y es más rápido.
-		const sannyExe = path.join(folderPath, 'sanny.exe');
-
 		// El diálogo "IMG" de sanny (`Compiler::ShowIMGWarning`) frena el flujo
 		// pidiendo un OK a mano: se desactiva antes de compilar.
 		await this.suppressImgWarning(folderPath);
 
 		return new Promise<void>((resolve, reject) => {
-			const child = spawn(sannyExe, args, { windowsHide: true });
-
-			child.on('close', () => this.handleProcessClose(logPath, filePath, outputPath, started, swapActiveTab, sourceUri, resolve, reject));
-			child.on('error', err => this.handleProcessError(err, reject));
+			this.spawnCompiler(logPath, filePath, outputPath, folderPath, args, started, swapActiveTab, sourceUri, 0, resolve, reject);
 		});
+	}
+
+	/**
+	 * Backend activo para F6/F7. `sb4.compiler.backend` = `own` (default) usa el
+	 * compilador propio; `sanny` fuerza el flujo histórico con `sanny.exe`.
+	 * Con un modo distinto de SA se cae a sanny automáticamente: es el único
+	 * modo que el propio soporta hoy.
+	 */
+	private usesOwnBackend(): boolean {
+		const backend = vscode.workspace.getConfiguration('sb4').get<string>('compiler.backend', 'own');
+		if (backend !== 'own') {
+			return false;
+		}
+		return this.gtaVersionManager.getIdentifier() === OWN_BACKEND_MODE;
+	}
+
+	/**
+	 * F6/F7 con el compilador propio (M5): sin `sanny.exe`, sin logs ni
+	 * reintentos ni esperas de E/S — la llamada es síncrona y determinista, y
+	 * sus errores traen la línea real (1-based) del fuente.
+	 *
+	 * COMPILE: escribe el binario en el destino (y `script.img` junto a él si
+	 * el fuente define scripts externos). En error NO se escribe nada, así que
+	 * la versión buena del juego queda intacta sin necesidad de rollback.
+	 * DECOMPILE: escribe `<base>.sb` junto al binario y lo abre (el
+	 * descompilador ya prefiere el `SRC` embebido por sí mismo).
+	 */
+	private async runOwnOperation(filePath: string, outputPath: string | undefined, swapActiveTab: boolean, sourceUri: vscode.Uri | undefined, started: number): Promise<void> {
+		const executeOptions = this.executeOptions[this.executeType];
+		const elapsed = ` ${this.formatElapsed(Date.now() - started)}`;
+
+		try {
+			if (this.executeType === ExecuteType.COMPILE) {
+				await this.runOwnCompile(filePath, outputPath!);
+			} else {
+				await this.runOwnDecompile(filePath);
+			}
+		} catch (error) {
+			const { message, line } = OwnBackend.toErrorInfo(error);
+			this.log(`own backend error: ${message}`);
+			if (this.executeType === ExecuteType.COMPILE) {
+				// Diagnostics sobre la pestaña del usuario (no el temporal),
+				// anclados a la línea real que reporta el compilador propio.
+				const diagUri = sourceUri ?? vscode.Uri.file(filePath);
+				const diagText = await this.readDiagnosticSource(diagUri);
+				this.diagnosticCollection?.set(diagUri, [
+					new vscode.Diagnostic(this.ownErrorRange(line, diagText), message, vscode.DiagnosticSeverity.Error)
+				]);
+			} else {
+				this.diagnosticCollection?.clear();
+			}
+			vscode.window.showErrorMessage(`${this.t(executeOptions.errorMessagePrefix)}${elapsed}:\n${message}`);
+			return;
+		}
+
+		this.diagnosticCollection?.clear();
+		const target = outputPath ? ` → ${path.basename(outputPath)}` : '';
+		const imgNote = this.executeType === ExecuteType.COMPILE
+			? await this.getScriptImgInUseNote()
+			: '';
+		void showInfoToast(`✅ ${this.t(executeOptions.successMessage)}${elapsed}${target}${imgNote}`);
+		if (this.executeType === ExecuteType.COMPILE) {
+			await this.showSuccessOutput(filePath, outputPath, swapActiveTab);
+		}
+	}
+
+	private async runOwnCompile(filePath: string, outputPath: string) {
+		const lookup = this.getOwnLookup();
+		const source = await fsp.readFile(filePath, 'utf-8');
+		const result = OwnBackend.compile(source, lookup, path.dirname(filePath));
+		await fsp.writeFile(outputPath, result.buffer);
+		if (result.image) {
+			// Igual que sanny: el `script.img` de un main con scripts externos
+			// vive junto al `main.scm` compilado.
+			const imagePath = path.join(path.dirname(outputPath), 'script.img');
+			await fsp.writeFile(imagePath, result.image);
+			this.log(`own compile: script.img escrito en ${imagePath} (${result.image.length} B)`);
+		}
+		this.log(`own compile ok: ${outputPath} (${result.buffer.length} B, formato ${result.format})`);
+	}
+
+	private async runOwnDecompile(filePath: string) {
+		const lookup = this.getOwnLookup();
+		const bytes = await fsp.readFile(filePath);
+		// Un main.scm con scripts externos se descompila con el `script.img`
+		// que vive junto a él (mismo layout que el juego); si no existe, el
+		// decompilador lo reporta y el error llega como toast.
+		const image = await fsp.readFile(path.join(path.dirname(filePath), 'script.img')).catch(() => undefined);
+		const text = OwnBackend.decompile(bytes, lookup, path.extname(filePath), image);
+
+		const baseName = path.basename(filePath, path.extname(filePath));
+		const sbPath = path.join(path.dirname(filePath), `${baseName}.sb`);
+		await fsp.writeFile(sbPath, text, 'utf-8');
+		await this.rememberCompileExt(path.dirname(filePath), baseName, path.extname(filePath).replace(/^\./, ''));
+		this.log(`own decompile ok: ${sbPath} (${text.length} chars)`);
+		await this.openDocument(vscode.Uri.file(sbPath), 'decompiled');
+	}
+
+	/** Lookup del backend propio con la carpeta de Sanny y la del juego configuradas. */
+	private getOwnLookup(): object {
+		const sannyRoot = this.storageDataManager.get(StorageKey.Sb4FolderPath) as string | undefined;
+		const gamePath = GameFolderManager.getInstance().getStoredPath();
+		const lookup = OwnBackend.getLookup(sannyRoot, gamePath);
+		if (!lookup) {
+			throw new Error(this.t('cb.ownBackendNoData', { mode: OWN_BACKEND_MODE }));
+		}
+		return lookup;
+	}
+
+	/**
+	 * Rango del diagnostic para un error del backend propio. La línea es
+	 * 1-based y fiable; se acota al documento por si el fuente se editó entre
+	 * el guardado y el error. Sin línea (errores de header/layout) → línea 1.
+	 */
+	private ownErrorRange(line: number | undefined, docText?: string): vscode.Range {
+		const lastLine = docText ? Math.max(0, docText.split(/\r?\n/).length - 1) : 0;
+		const target = Math.min(Math.max(0, (line ?? 1) - 1), lastLine);
+		return new vscode.Range(target, 0, target, Number.MAX_SAFE_INTEGER);
+	}
+
+
+	/**
+	 * Lanza `sanny.exe` y encadena el análisis del resultado. `attempt` es 0 en
+	 * la primera pasada; el reintento de `handleProcessClose` vuelve a entrar por
+	 * aquí con 1, reutilizando las mismas `resolve`/`reject` para que la
+	 * promesa de `runCompilerProcess` siga abierta.
+	 */
+	private spawnCompiler(logPath: string | null, filePath: string, outputPath: string | undefined, folderPath: string, args: string[], started: number, swapActiveTab: boolean, sourceUri: vscode.Uri | undefined, attempt: number, resolve: () => void, reject: (reason?: any) => void) {
+		const sannyExe = path.join(folderPath, 'sanny.exe');
+		const child = spawn(sannyExe, args, { windowsHide: true });
+
+		child.on('close', () => this.handleProcessClose(logPath, filePath, outputPath, folderPath, args, started, swapActiveTab, sourceUri, attempt, resolve, reject));
+		child.on('error', err => this.handleProcessError(err, reject));
 	}
 
 	/**
@@ -424,7 +651,10 @@ if (logPath !== null) {
 		return '';
 	}
 
-	private async handleProcessClose(logPath: string | null, filePath: string, outputPath: string | undefined, started: number, swapActiveTab: boolean, sourceUri: vscode.Uri | undefined, resolve: () => void, reject: (reason?: any) => void) {
+	private async handleProcessClose(logPath: string | null, filePath: string, outputPath: string | undefined, folderPath: string, args: string[], started: number, swapActiveTab: boolean, sourceUri: vscode.Uri | undefined, attempt: number, resolve: () => void, reject: (reason?: any) => void) {
+		// El reintento (ver abajo) vuelve a lanzar sanny: no se resuelve ni se
+		// limpia nada en esta pasada, la promesa sigue abierta.
+		let retrying = false;
 		try {
 			if (logPath === null) {
 				// DECOMPILE: sanny no escribe compile.log; la ventana Report
@@ -442,18 +672,32 @@ if (logPath !== null) {
 				await this.showSuccessOutput(filePath, outputPath, swapActiveTab);
 			} else {
 				// COMPILE: sanny sale del proceso en ~30ms pero recién escribe
-				// los archivos a los ~900ms, y NO siempre genera compile.log en
-				// éxito (a veces solo existe el .cs/.scm). Evaluar por
-				// EVIDENCIA, no por la presencia del log.
+				// los archivos a los ~900ms, y NUNCA genera compile.log en
+				// éxito. Evaluar por EVIDENCIA, no por la presencia del log.
 				const executeOptions = this.executeOptions[this.executeType];
 				const elapsed = ` ${this.formatElapsed(Date.now() - started)}`;
 				const target = outputPath ? ` → ${path.basename(outputPath)}` : '';
 
 				// Espera la EVIDENCIA CONCLUSIVA y corta lo antes posible: en
-				// éxito sanny a veces NO escribe compile.log, y el antiguo
+				// éxito sanny no escribe compile.log, y el antiguo
 				// waitForWrite esperaba TODOS los paths → hasta 10 s esperando
 				// un log que no va a llegar. Ahora corta en cuanto hay señal.
 				const evidence = await this.waitForCompileEvidence(logPath, outputPath, started);
+
+				// SIN NADA: ni log ni salida reescrita. sanny tiene un arranque en
+				// frío que no produce nada (medido: la primera invocación tras
+				// cambiar de `--mode` no escribe ni log ni salida) y antes
+				// eso terminaba en `cb.noOutput` sin llegar a compilar. Se
+				// reintenta UNA vez antes de rendirse.
+				if (!evidence.logArrived && !evidence.outputFresh && attempt === 0) {
+					retrying = true;
+					if (await isFileExists(logPath)) {
+						await fsp.unlink(logPath).catch(() => { });
+					}
+					this.log('sanny no produjo nada: se reintenta una vez');
+					this.spawnCompiler(logPath, filePath, outputPath, folderPath, args, started, swapActiveTab, sourceUri, attempt + 1, resolve, reject);
+					return;
+				}
 
 				if (evidence.logArrived) {
 					const content = await this.readLogFile(logPath).catch(() => '');
@@ -462,8 +706,9 @@ if (logPath !== null) {
 						// temporal (que se borra al terminar): si se compila desde
 						// una fuente física/untitled/virtual, el error se ve en el
 						// propio código del usuario.
-						const diagUri = sourceUri ?? vscode.Uri.file(filePath);
-						this.diagnosticCollection?.set(diagUri, this.compilerTools.createFileLevelDiagnostics(content));
+					const diagUri = sourceUri ?? vscode.Uri.file(filePath);
+					const diagText = await this.readDiagnosticSource(diagUri);
+					this.diagnosticCollection?.set(diagUri, this.compilerTools.createFileLevelDiagnostics(content, diagText));
 						const cleanContent = this.compilerTools.formatErrors(content);
 						const hint = /jump to offset 0/i.test(cleanContent) ? `\n💡 ${this.t('cb.hintJumpToOffset0')}` : '';
 						// "Dejar de compilar al instante" cuando hay ERRORES REALES
@@ -497,6 +742,12 @@ if (logPath !== null) {
 			vscode.window.showErrorMessage(this.t('cb.readLogFailed', { message }));
 			this.log(`handleProcessClose error: ${message}`);
 		} finally {
+			// Reintento en curso: la promesa sigue abierta y el log/bak los
+			// necesita la segunda pasada, así que no se resuelve ni se limpia.
+			if (retrying) {
+				return;
+			}
+
 			// SIEMPRE resolver y limpiar el log, también en el camino de error:
 			// antes un `return` adelantado dejaba la promesa colgada (progress
 			// infinito) y el fuente temporal `.sb` quedaba tirado en %TEMP%.
@@ -544,6 +795,24 @@ if (logPath !== null) {
 	 * pisaría la restauración). Sin backup (primera compilación / error de
 	 * copia) se elimina el output roto recién escrito.
 	 */
+	/**
+	 * Texto del documento donde se van a poner los diagnostics: el que el
+	 * usuario tiene abierto (no el temporal que compiló sanny), para poder
+	 * anclar cada error por su línea real. Se lee del editor si está abierto
+	 * y, si no, del disco; con una pestaña virtual ya cerrada no hay texto y
+	 * se cae a la línea que dio sanny.
+	 */
+	private async readDiagnosticSource(uri: vscode.Uri): Promise<string | undefined> {
+		const open = vscode.workspace.textDocuments.find(doc => doc.uri.toString() === uri.toString());
+		if (open) {
+			return open.getText();
+		}
+		if (uri.scheme === 'file') {
+			return fsp.readFile(uri.fsPath, 'utf-8').catch(() => undefined);
+		}
+		return undefined;
+	}
+
 	private async discardFailedOutput(started: number, outputPath?: string): Promise<boolean> {
 		const backup = this.compileBackup;
 		this.compileBackup = undefined;
@@ -632,15 +901,24 @@ if (logPath !== null) {
 
 	/**
 	 * Espera la PRIMERA EVIDENCIA concluyente del resultado y corta lo antes
-	 * posible (en éxito sanny a veces NO escribe compile.log, así que esperar
-	 * por todos los archivos estiraba el flujo hasta 10 s):
-	 * - `compile.log` es CONCLUSIVO: si aparece, manda (si tiene texto = error;
-	 *   vacío = el output manda).
+	 * posible (en éxito sanny NUNCA escribe compile.log — medido: 0 de 2
+	 * compilaciones correctas lo generaron —, así que esperar por él estiraba
+	 * el flujo hasta 10 s):
+	 * - `compile.log` es CONCLUSIVO: si aparece, manda (si tiene texto = error).
+	 *   Aparece SIEMPRE junto a la salida cuando la compilación falla (medido:
+	 *   log y output en el mismo tick de sondeo, con ±17 ms), y su ausencia
+	 *   total en éxito es lo que distingue el fallo del éxito.
 	 * - el OUTPUT re-escrito DESPUÉS de `started` (mtime) confirma éxito
 	 *   probable; se da una gracia de 400 ms para que un log de error tardío
 	 *   pueda ganar antes de reportar. Un output viejo de una compilación
 	 *   previa (mtime anterior a `started`) NO cuenta como evidencia.
 	 * - nada en 10 s → `cb.noOutput`.
+	 *
+	 * Al aparecer el log se espera además a que su TAMAÑO se estabilice con
+	 * contenido: sanny lo crea y lo escribe en dos pasos, y si se leyera a
+	 * mitad de escritura llegaría vacío, lo que el flujo de éxito interpreta
+	 * como "sanny no reportó nada" → FALSO ÉXITO con un binario de relleno
+	 * de 149 B en el juego.
 	 */
 	private async waitForCompileEvidence(logPath: string, outputPath: string | undefined, started: number, timeoutMs = 10000): Promise<{ logArrived: boolean; outputFresh: boolean }> {
 		const deadline = Date.now() + timeoutMs;
@@ -648,14 +926,19 @@ if (logPath !== null) {
 		let freshSince = 0;
 
 		while (Date.now() < deadline) {
-			if (!logArrived && await isFileExists(logPath)) {
-				logArrived = true;
-			}
+			// Primero la salida: aunque el log gane el corte, el estado del
+			// output se registra igual para que la evidencia devuelta sea
+			// completa (si el log llegara a desaparecer antes de leerlo, es
+			// esta bandera la que evita reportar un éxito sin pruebas).
 			if (freshSince === 0 && outputPath && await isFileExists(outputPath)) {
 				const st = await fsp.stat(outputPath).catch(() => undefined);
 				if (st && st.mtimeMs > started) {
 					freshSince = Date.now();
 				}
+			}
+			// El log manda: no se corta hasta que tenga contenido estable.
+			if (!logArrived && await isFileExists(logPath) && await this.waitForLogContent(logPath, deadline)) {
+				logArrived = true;
 			}
 			if (logArrived) {
 				break;
@@ -669,30 +952,103 @@ if (logPath !== null) {
 		return { logArrived, outputFresh: freshSince !== 0 };
 	}
 
+	/**
+	 * Espera a que el `compile.log` tenga CONTENIDO estable. Devuelve `false`
+	 * solo si se agota el plazo sin que aparezca texto (sanny lo crea vacío y
+	 * lo rellena después, así que un tamaño 0 todavía no es "no hay log").
+	 */
+	private async waitForLogContent(logPath: string, deadline: number): Promise<boolean> {
+		let lastSize = -1;
+		let stableSince = 0;
+
+		while (Date.now() < deadline) {
+			const size = (await fsp.stat(logPath).catch(() => undefined))?.size ?? -1;
+			if (size > 0) {
+				if (size !== lastSize) {
+					lastSize = size;
+					stableSince = Date.now();
+				} else if (Date.now() - stableSince > 80) {
+					return true;
+				}
+			}
+			await new Promise(resolve => setTimeout(resolve, 40));
+		}
+
+		return false;
+	}
+
 	private async readLogFile(logPath: string): Promise<string> {
 		const buffer = await fsp.readFile(logPath);
 		return iconv.decode(buffer, 'win1251');
 	}
 
-	/**
-	 * Abre el resultado de la operación al terminar con éxito:
-	 * - COMPILE: el archivo compilado (reemplazando la pestaña del fuente).
-	 * - DECOMPILE: el .txt que sanny genera junto al binario
-	 *   (`<carpeta del binario>/<basename>.txt`), que antes nunca se abría.
-	 */
-	private async showSuccessOutput(filePath: string, outputPath?: string, swapActiveTab = false) {
+    /**
+     * Recupera el FUENTE que sanny embebe en el binario compilado.
+     *
+     * Sanny Builder guarda el script original dentro del `.cs`/`.cs3`/`.cs4`
+     * como un bloque extra info (`FLAG`/`VAR`/`SRC` + footer `__SBFTR`). El
+     * decompilador de la GUI de SB4 lee ese `SRC` y devuelve el fuente tal cual
+     * (comentarios, `const`, `int nombre`, labels con nombre, anidamiento
+     * `then`/`end`); el CLI (`sanny --decompile`) lo IGNORA y devuelve solo el
+     * desensamblado (labels `Noname_*`, variables `0@`, sin comentarios, `if`
+     * aplanados). Sin esto, F7 devuelve un script mucho más pobre que el de SB4.
+     *
+     * La lectura es determinista (contrato en `compilador-propio.md` §2.1c,
+     * verificado con 15 goldens de sanny 4.2.0): se valida el footer, el
+     * puntero de tabla y que el parseo cierre exacto. Antes se hacia un escaneo
+     * hacia atras buscando `SRC\0`, que podia dar por bueno un binario sin
+     * extra info si esos bytes aparecian por casualidad en el codigo.
+     *
+     * Devuelve los bytes del fuente, o `undefined` si el binario no lo trae
+     * (p. ej. un `main.scm` compilado sin SBL) → se sigue usando la salida del
+     * CLI, que en ese caso es todo lo que hay.
+     */
+    private async readEmbeddedSource(binaryPath: string): Promise<Buffer | undefined> {
+        const buffer = await fsp.readFile(binaryPath).catch(() => undefined);
+        if (!buffer) {
+            return;
+        }
+
+        const source = extractEmbeddedSource(buffer);
+        if (source === null) {
+            return;
+        }
+
+        this.log(`embedded SRC found in ${binaryPath} (${source.length} bytes)`);
+        return Buffer.from(source, 'latin1');
+    }
+
+    /**
+     * Abre el resultado de la operación al terminar con éxito:
+     * - COMPILE: el archivo compilado (reemplazando la pestaña del fuente).
+     * - DECOMPILE: el .txt que sanny genera junto al binario
+     *   (`<carpeta del binario>/<basename>.txt`), que antes nunca se abría.
+     */
+    private async showSuccessOutput(filePath: string, outputPath?: string, swapActiveTab = false) {
 		if (this.executeType === ExecuteType.COMPILE) {
 			await this.showCompiledOutput(filePath, outputPath, swapActiveTab);
 			return;
 		}
 
-		const baseName = path.basename(filePath, path.extname(filePath));
-		const txtPath = path.join(path.dirname(filePath), `${baseName}.txt`);
-		const sbPath = path.join(path.dirname(filePath), `${baseName}.sb`);
+        const baseName = path.basename(filePath, path.extname(filePath));
+        const txtPath = path.join(path.dirname(filePath), `${baseName}.txt`);
+        const sbPath = path.join(path.dirname(filePath), `${baseName}.sb`);
 
-		// sanny escribe <binario>.txt; se reinterpreta como fuente .sb para
-		// cerrar el ciclo: x.cs → x.sb → compilar → x.cs.
-		let openPath = txtPath;
+        // Si el binario lleva su fuente embebido (chunk SRC, ver
+        // readEmbeddedSource) se usa ese texto en lugar del desensamblado del
+        // CLI: es lo que devuelve la GUI de SB4 y conserva comentarios, nombres
+        // de labels/variables, `const` y el anidamiento `then`/`end`.
+        const embedded = await this.readEmbeddedSource(filePath);
+        if (embedded) {
+            await fsp.writeFile(txtPath, embedded).catch(err => {
+                const message = err instanceof Error ? err.message : String(err);
+                this.log(`write embedded SRC to ${txtPath} failed: ${message}`);
+            });
+        }
+
+        // sanny escribe <binario>.txt; se reinterpreta como fuente .sb para
+        // cerrar el ciclo: x.cs → x.sb → compilar → x.cs.
+        let openPath = txtPath;
 		try {
 			await fsp.rename(txtPath, sbPath);
 			openPath = sbPath;

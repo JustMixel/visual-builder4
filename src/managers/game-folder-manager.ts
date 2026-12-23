@@ -2,6 +2,7 @@ import { Singleton, StorageKey, isFileExists, resolveExeName, showInfoToast } fr
 import { LocaleManager } from '@i18n';
 import * as path from 'path';
 import * as vscode from 'vscode';
+import { purgeFolderScopedCaches } from './folder-cache';
 import { GtaVersionManager } from './gta-version-manager';
 import { StorageDataManager } from './storage-data-manager';
 
@@ -61,6 +62,7 @@ export class GameFolderManager extends Singleton {
         }
 
         await this.storageDataManager.set(StorageKey.GameFolderPath, folderPath);
+        await purgeFolderScopedCaches();
         await showInfoToast(LocaleManager.getInstance().t('gf.selectedOk', { exe }));
     }
 

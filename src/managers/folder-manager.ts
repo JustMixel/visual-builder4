@@ -2,7 +2,9 @@ import { CONFIG, Singleton, StorageKey, isFileExists, showInfoToast } from '@uti
 import { LocaleManager } from '@i18n';
 import * as path from 'path';
 import * as vscode from 'vscode';
+import { purgeFolderScopedCaches } from './folder-cache';
 import { LanguageManager } from './language-manager';
+import { SblClassCompatManager } from './sbl-class-compat';
 import { StorageDataManager } from './storage-data-manager';
 
 export class FolderManager extends Singleton {
@@ -60,6 +62,8 @@ export class FolderManager extends Singleton {
 
         await this.storageDataManager.set(StorageKey.Sb4FolderPath, folderPath);
         //await this.languageManager.updatePatterns();
+        await purgeFolderScopedCaches();
+        void SblClassCompatManager.getInstance().sync();
         await showInfoToast(LocaleManager.getInstance().t('folder.selectedOk'));
     }
 

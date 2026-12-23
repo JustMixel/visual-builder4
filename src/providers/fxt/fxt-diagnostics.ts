@@ -74,8 +74,11 @@ export class FxtDiagnostics extends Singleton {
 				continue;
 			}
 
-			// 1. Longitud de la entry GXT (sin el marcador `~z~` opcional).
-			const keyMatch = text.match(/^(\s*)(~z~)?(\S+)/);
+			// 1. Longitud de la entry GXT (sin el marcador `~z~` opcional y sin
+			//    el contenido entre corchetes, que se ignora). Se enmascara cada
+			//    `[...]` con espacios de la MISMA longitud para no mover índices.
+			const masked = text.replace(/\[[^\]]*\]/g, match => ' '.repeat(match.length));
+			const keyMatch = masked.match(/^(\s*)(~z~)?(\S+)/);
 			if (keyMatch) {
 				const [, leading = '', zMarker = '', id] = keyMatch;
 				if (id.length > MAX_ENTRY_LENGTH) {

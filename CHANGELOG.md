@@ -2,6 +2,78 @@
 
 Todas las notas de las versiones de **Visual Builder 4** viven acá. El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.0.0/).
 
+## [0.1.1] — en curso
+
+### Añadido
+
+- **Compatibilidad con GTA 1.0 clásico dentro de los modos SBL** (SA y VC): los
+  scripts que usan los nombres de método del intérprete clásico compilan sin
+  cambios en `sa_sbl` y `vc_sbl`. Ejemplo: `AudioStream.PerformAction(...)`
+  resolvía a `Unknown directive` porque SBL llama `SetState` a ese mismo opcode.
+  La capa traduce **nombres a opcodes** y es aditiva: no cambia, no renombra y no
+  pierde ningún miembro nativo de SBL, y todo lo que no tiene equivalente
+  (propiedades, `Model`) sigue dando su error normal. La genera la extensión sola
+  al arrancar, en su propio `globalStorage`, sin escribir en la instalación de
+  Sanny Builder.
+
+- **Burbuja (Bubble)** (`Ctrl+Alt+B`): pestaña movible, sin menú de guardado, que
+  funciona como una consola de líneas para guardar opcodes, variables y fragmentos
+  de código por proyecto. Se puede copiar, cortar y pegar línea por línea; el
+  contenido se autoguarda y se restaura al reabrir. Colorea la sintaxis SBL y
+  Legacy (opcodes, parámetros, variables, clases, strings…) siguiendo el tema
+  activo y se actualiza cuando cambiás de tema.
+
+- **Categoría de color `opcodes`**: los nombres de opcode SBL/Legacy (`wait`,
+  `load_scene`, `create_char`…) y su código numérico (`0005:`, `004D:`) ahora
+  tienen su propia categoría, separada de `commands` (métodos de clase) y de
+  `plainText`. Está incluida en el tema por defecto, en el Theme Creator, en la
+  importación de temas y en la Burbuja.
+
+### Corregido
+
+- **Los colores personalizados de `keywordsIf`, `keywordsSwitch`, `keywordsLoop`,
+  `keywordsBoolean` y `plainText` no se aplicaban**: el lector del `.ini` pasaba
+  las claves a minúsculas (`keywordsif`) y después buscaba la categoría con
+  camelCase (`keywordsIf`), así que ignoraba esos valores. Ahora la categoría se
+  resuelve sin distinguir mayúsculas, tanto al leer el tema activo como al
+  importar un tema de SB4. También se aplica el estilo (por ejemplo, la negrita)
+  que el tema por defecto define para esos keywords.
+
+- **El error de compilación marcaba la línea equivocada y te echaba al principio
+  del archivo**: Sanny Builder no siempre da la línea real del error (hay
+  fuentes vacías a las que les reporta la línea 8), y el subrayado acababa en la
+  línea 0, la del banner de comentarios. Ahora cada error se busca **por el
+  código que Sanny señala** dentro de tu script, así que el subrayado cae en la
+  línea exacta aunque Sanny se haya equivocado de número.
+
+- **`Unknown directive AudioStream.PerformAction(...)` (y cualquier otro nombre
+  clásico dentro de un modo SBL)**: la capa que traduce los nombres del intérprete
+  clásico a los de Sanny se registra en un archivo de Sanny Builder que la propia
+  aplicación puede reescribir al guardar sus ajustes; cuando esa línea se perdía,
+  la traducción desaparecía y todos los nombres clásicos dejaban de reconocerse.
+  Ahora F6 comprueba la capa antes de compilar y la vuelve a poner si falta, sin
+  depender de reiniciar la ventana.
+
+- **F6 podía dar un falso «éxito» y entregar al juego un binario de relleno**:
+  `sanny.exe` sale siempre con código 0 y, cuando falla, aun así escribe un `.bin`
+  de relleno con cabecera SBF válida, así que la espera de evidencia lo tomaba por
+  una compilación buena. Ahora F6 **corta antes de compilar** si el fuente no tiene
+  ninguna sentencia (vacío, solo comentarios o solo directivas `{$CLEO}`), espera a
+  que el `compile.log` tenga contenido real antes de fiarse de él, y **reintenta
+  Sanny una vez** si la compilación no deja evidencia. El relleno nunca llega al juego.
+
+- **F6 fallaba con «Sanny Builder no generó el archivo de salida» al recompilar una
+  pestaña `main.scm` restaurada**: la pestaña virtual conservaba su destino de
+  compilación pero había perdido el código, así que se volcaba un fuente **vacío**
+  a un temporal. Ahora F6 corta antes de compilar y explica qué pasó (código perdido al
+  recargar, o script vacío); si la pestaña sí tiene código, el caché se regenera solo.
+  Además ya no se reabre en cada arranque la pestaña virtual sin contenido.
+
+- **F7 descompilaba el binario en vez del fuente que el propio binario lleva
+  embebido**: al descompilar un script CLEO se perdían comentarios, nombres de
+  label y declaraciones con tipo. Ahora se lee el fuente real del binario y, si no
+  lo lleva, se sigue usando la salida del CLI.
+
 ## [0.1.0] — 2026-09-21
 
 Primera versión pública probada contra Sanny Builder 4 (modo `sa_sbl`, GTA SA).

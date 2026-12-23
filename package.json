@@ -1,438 +1,460 @@
 {
-    "name": "visual-builder-4",
-    "displayName": "Visual Builder 4",
-    "description": "Extension that replaces the editor Sanny builder 4",
-    "version": "0.1.0",
-    "publisher": "eos-mixel",
-    "author": "EOS, Mixel",
-    "license": "MIT",
-    "icon": "images/marketplace-icon.png",
-    "galleryBanner": {
-        "color": "#100f11",
-        "theme": "dark"
-    },
-    "engines": {
-        "vscode": "^1.108.0"
-    },
-    "repository": {
-        "type": "git",
-        "url": "https://github.com/JustMixel/visual-builder4"
-    },
-    "bugs": {
-        "url": "https://github.com/JustMixel/visual-builder4/issues"
-    },
-    "categories": [
-        "Other",
-        "Formatters"
+  "name": "visual-builder-4",
+  "displayName": "Visual Builder 4",
+  "description": "Extension that replaces the editor Sanny builder 4",
+  "version": "0.1.1",
+  "publisher": "eos-mixel",
+  "author": "EOS, Mixel",
+  "license": "MIT",
+  "icon": "images/marketplace-icon.png",
+  "galleryBanner": {
+    "color": "#100f11",
+    "theme": "dark"
+  },
+  "engines": {
+    "vscode": "^1.108.0"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/JustMixel/visual-builder4"
+  },
+  "bugs": {
+    "url": "https://github.com/JustMixel/visual-builder4/issues"
+  },
+  "categories": [
+    "Other",
+    "Formatters"
+  ],
+  "activationEvents": [
+    "onStartupFinished",
+    "onFileSystem:sb4-tab",
+    "onFileSystem:sb4-recent",
+    "onWebviewPanel:sb4-bubble-panel"
+  ],
+  "main": "./dist/extension.js",
+  "contributes": {
+    "commands": [
+      {
+        "command": "sb4.selectFolder",
+        "title": "%command.selectFolder%"
+      },
+      {
+        "command": "sb4.selectVersion",
+        "title": "%command.selectVersion%"
+      },
+      {
+        "command": "sb4.compileScript",
+        "title": "%command.compileScript%"
+      },
+      {
+        "command": "sb4.decompileScript",
+        "title": "%command.decompileScript%"
+      },
+      {
+        "command": "sb4.searchOpcodes",
+        "title": "%command.searchOpcodes%"
+      },
+      {
+        "command": "sb4.reloadColors",
+        "title": "%command.reloadColors%"
+      },
+      {
+        "command": "sb4.customizeColors",
+        "title": "%command.customizeColors%"
+      },
+      {
+        "command": "sb4.customizeFontStyles",
+        "title": "%command.customizeFontStyles%"
+      },
+      {
+        "command": "sb4.importTheme",
+        "title": "%command.importTheme%"
+      },
+      {
+        "command": "sb4.themeCreator",
+        "title": "%command.themeCreator%"
+      },
+      {
+        "command": "sb4.openSettings",
+        "title": "%command.openSettings%"
+      },
+      {
+        "command": "sb4.openDataFolder",
+        "title": "%command.openDataFolder%"
+      },
+      {
+        "command": "sb4.insertCoordinates",
+        "title": "%command.insertCoordinates%"
+      },
+      {
+        "command": "sb4.insertAngle",
+        "title": "%command.insertAngle%"
+      },
+      {
+        "command": "sb4.openGame",
+        "title": "%command.openGame%"
+      },
+      {
+        "command": "sb4.selectGameFolder",
+        "title": "%command.selectGameFolder%"
+      },
+      {
+        "command": "sb4.buildVsix",
+        "title": "%command.buildVsix%"
+      },
+      {
+        "command": "sb4.selectLanguage",
+        "title": "%command.selectLanguage%"
+      },
+      {
+        "command": "sb4.exportTexts",
+        "title": "%command.exportTexts%"
+      },
+      {
+        "command": "sb4.importTexts",
+        "title": "%command.importTexts%"
+      },
+      {
+        "command": "sb4.expandOpcode",
+        "title": "%command.expandOpcode%"
+      },
+      {
+        "command": "sb4.tabFillOpcodeParam",
+        "title": "%command.tabFillOpcodeParam%"
+      },
+      {
+        "command": "sb4.nextFxtEntry",
+        "title": "%command.nextFxtEntry%"
+      },
+      {
+        "command": "sb4.mergeCamera",
+        "title": "%command.mergeCamera%"
+      },
+      {
+        "command": "sb4.openLibrary",
+        "title": "%command.openLibrary%"
+      },
+      {
+        "command": "sb4.openBubble",
+        "title": "%command.openBubble%"
+      }
     ],
-    "activationEvents": [
-        "onStartupFinished",
-        "onFileSystem:sb4-tab",
-        "onFileSystem:sb4-recent"
+    "configuration": {
+      "title": "%config.title%",
+      "properties": {
+        "sb4.language": {
+          "type": "string",
+          "default": "en",
+          "description": "%config.language%"
+        },
+        "sb4.openGame.quickLoad": {
+          "type": "boolean",
+          "default": true,
+          "description": "%config.openGameQuickLoad%"
+        },
+        "sb4.toast.autoDismiss": {
+          "type": "boolean",
+          "default": true,
+          "description": "%config.toastAutoDismiss%"
+        },
+        "sb4.toast.duration": {
+          "type": "number",
+          "default": 3000,
+          "minimum": 250,
+          "maximum": 60000,
+          "description": "%config.toastDuration%"
+        },
+        "sb4.autosave.enabled": {
+          "type": "boolean",
+          "default": true,
+          "description": "%config.autosaveEnabled%"
+        },
+        "sb4.autosave.mode": {
+          "type": "string",
+          "enum": [
+            "recent",
+            "all"
+          ],
+          "default": "recent",
+          "description": "%config.autosaveMode%"
+        },
+        "sb4.autosave.maxAgeDays": {
+          "type": "number",
+          "default": 7,
+          "minimum": 0,
+          "maximum": 365,
+          "description": "%config.autosaveMaxAgeDays%"
+        },
+        "sb4.camera.mergeTime": {
+          "type": "number",
+          "default": 45000,
+          "minimum": 1,
+          "description": "%config.cameraMergeTime%"
+        },
+        "sb4.camera.mergeSmooth": {
+          "type": "boolean",
+          "default": true,
+          "description": "%config.cameraMergeSmooth%"
+        },
+        "sb4.colors.enabled": {
+          "type": "boolean",
+          "default": true,
+          "description": "%config.colorsEnabled%"
+        },
+        "sb4.colors.iniPath": {
+          "type": "string",
+          "default": "",
+          "description": "%config.colorsIniPath%"
+        },
+        "sb4.coords.coordinateDecimals": {
+          "type": "number",
+          "default": 4,
+          "description": "%config.coordinateDecimals%"
+        },
+        "sb4.coords.angleDecimals": {
+          "type": "number",
+          "default": 2,
+          "description": "%config.angleDecimals%"
+        },
+        "sb4.coords.processOverrides": {
+          "type": "object",
+          "default": {},
+          "description": "%config.processOverrides%",
+          "properties": {
+            "gta_sa": {
+              "type": "object",
+              "properties": {
+                "playerPointer": {
+                  "type": "string"
+                },
+                "angleOffset": {
+                  "type": "string"
+                }
+              }
+            },
+            "gta-vc": {
+              "type": "object",
+              "properties": {
+                "playerPointer": {
+                  "type": "string"
+                },
+                "angleOffset": {
+                  "type": "string"
+                }
+              }
+            },
+            "gta3": {
+              "type": "object",
+              "properties": {
+                "playerPointer": {
+                  "type": "string"
+                },
+                "angleOffset": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        },
+        "sb4.compiler.backend": {
+          "type": "string",
+          "enum": [
+            "own",
+            "sanny"
+          ],
+          "enumDescriptions": [
+            "%config.compilerBackendOwn%",
+            "%config.compilerBackendSanny%"
+          ],
+          "default": "own",
+          "description": "%config.compilerBackend%"
+        }
+      }
+    },
+    "configurationDefaults": {
+      "[sannybuilder-fxt]": {
+        "files.encoding": "windows1252",
+        "editor.suggest.showWords": false,
+        "editor.quickSuggestions": false,
+        "editor.suggestOnTriggerCharacters": false
+      }
+    },
+    "keybindings": [
+      {
+        "key": "f6",
+        "command": "sb4.compileScript",
+        "when": "editorTextFocus"
+      },
+      {
+        "key": "f1",
+        "command": "sb4.expandOpcode",
+        "when": "editorTextFocus && resourceLangId == sannybuilder"
+      },
+      {
+        "key": "tab",
+        "command": "sb4.tabFillOpcodeParam",
+        "when": "editorTextFocus && resourceLangId == sannybuilder && sb4OpcodeParamContext && !suggestWidgetVisible && !hasSnippetCompletions && !inSnippetMode"
+      },
+      {
+        "key": "f7",
+        "command": "sb4.decompileScript",
+        "when": "editorTextFocus"
+      },
+      {
+        "key": "ctrl+alt+2",
+        "command": "sb4.searchOpcodes",
+        "when": "editorTextFocus"
+      },
+      {
+        "key": "ctrl+shift+c",
+        "command": "sb4.insertCoordinates",
+        "when": "editorTextFocus && resourceLangId == sannybuilder"
+      },
+      {
+        "key": "ctrl+shift+e",
+        "command": "sb4.insertAngle",
+        "when": "editorTextFocus && resourceLangId == sannybuilder"
+      },
+      {
+        "key": "ctrl+shift+enter",
+        "command": "sb4.nextFxtEntry",
+        "when": "editorTextFocus && resourceLangId == sannybuilder-fxt"
+      },
+      {
+        "key": "ctrl+alt+m",
+        "command": "sb4.mergeCamera",
+        "when": "editorTextFocus && resourceLangId == sannybuilder"
+      },
+      {
+        "key": "f8",
+        "command": "sb4.openGame"
+      },
+      {
+        "key": "f9",
+        "command": "sb4.buildVsix"
+      },
+      {
+        "key": "ctrl+alt+l",
+        "command": "sb4.openLibrary"
+      },
+      {
+        "key": "ctrl+alt+b",
+        "command": "sb4.openBubble"
+      }
     ],
-    "main": "./dist/extension.js",
-    "contributes": {
-        "commands": [
-            {
-                "command": "sb4.selectFolder",
-                "title": "%command.selectFolder%"
-            },
-            {
-                "command": "sb4.selectVersion",
-                "title": "%command.selectVersion%"
-            },
-            {
-                "command": "sb4.compileScript",
-                "title": "%command.compileScript%"
-            },
-            {
-                "command": "sb4.decompileScript",
-                "title": "%command.decompileScript%"
-            },
-            {
-                "command": "sb4.searchOpcodes",
-                "title": "%command.searchOpcodes%"
-            },
-            {
-                "command": "sb4.reloadColors",
-                "title": "%command.reloadColors%"
-            },
-            {
-                "command": "sb4.customizeColors",
-                "title": "%command.customizeColors%"
-            },
-            {
-                "command": "sb4.customizeFontStyles",
-                "title": "%command.customizeFontStyles%"
-            },
-            {
-                "command": "sb4.importTheme",
-                "title": "%command.importTheme%"
-            },
-            {
-                "command": "sb4.themeCreator",
-                "title": "%command.themeCreator%"
-            },
-            {
-                "command": "sb4.openSettings",
-                "title": "%command.openSettings%"
-            },
-            {
-                "command": "sb4.openDataFolder",
-                "title": "%command.openDataFolder%"
-            },
-            {
-                "command": "sb4.insertCoordinates",
-                "title": "%command.insertCoordinates%"
-            },
-            {
-                "command": "sb4.insertAngle",
-                "title": "%command.insertAngle%"
-            },
-            {
-                "command": "sb4.openGame",
-                "title": "%command.openGame%"
-            },
-            {
-                "command": "sb4.selectGameFolder",
-                "title": "%command.selectGameFolder%"
-            },
-            {
-                "command": "sb4.buildVsix",
-                "title": "%command.buildVsix%"
-            },
-            {
-                "command": "sb4.selectLanguage",
-                "title": "%command.selectLanguage%"
-            },
-            {
-                "command": "sb4.exportTexts",
-                "title": "%command.exportTexts%"
-            },
-            {
-                "command": "sb4.importTexts",
-                "title": "%command.importTexts%"
-            },
-            {
-                "command": "sb4.expandOpcode",
-                "title": "%command.expandOpcode%"
-            },
-            {
-                "command": "sb4.tabFillOpcodeParam",
-                "title": "%command.tabFillOpcodeParam%"
-            },
-            {
-                "command": "sb4.nextFxtEntry",
-                "title": "%command.nextFxtEntry%"
-            },
-            {
-                "command": "sb4.mergeCamera",
-                "title": "%command.mergeCamera%"
-            },
-            {
-                "command": "sb4.openLibrary",
-                "title": "%command.openLibrary%"
-            }
+    "languages": [
+      {
+        "id": "sannybuilder",
+        "aliases": [
+          "Sanny Builder",
+          "SannyBuilder",
+          "SB"
         ],
-"configuration": {
-            "title": "%config.title%",
-            "properties": {
-                "sb4.language": {
-                    "type": "string",
-                    "default": "en",
-                    "description": "%config.language%"
-                },
-                "sb4.openGame.quickLoad": {
-                    "type": "boolean",
-                    "default": true,
-                    "description": "%config.openGameQuickLoad%"
-                },
-                "sb4.toast.autoDismiss": {
-                    "type": "boolean",
-                    "default": true,
-                    "description": "%config.toastAutoDismiss%"
-                },
-                "sb4.toast.duration": {
-                    "type": "number",
-                    "default": 3000,
-                    "minimum": 250,
-                    "maximum": 60000,
-                    "description": "%config.toastDuration%"
-                },
-                "sb4.autosave.enabled": {
-                    "type": "boolean",
-                    "default": true,
-                    "description": "%config.autosaveEnabled%"
-                },
-                "sb4.autosave.mode": {
-                    "type": "string",
-                    "enum": [
-                        "recent",
-                        "all"
-                    ],
-                    "default": "recent",
-                    "description": "%config.autosaveMode%"
-                },
-                "sb4.autosave.maxAgeDays": {
-                    "type": "number",
-                    "default": 7,
-                    "minimum": 0,
-                    "maximum": 365,
-                    "description": "%config.autosaveMaxAgeDays%"
-                },
-                "sb4.camera.mergeTime": {
-                    "type": "number",
-                    "default": 45000,
-                    "minimum": 1,
-                    "description": "%config.cameraMergeTime%"
-                },
-                "sb4.camera.mergeSmooth": {
-                    "type": "boolean",
-                    "default": true,
-                    "description": "%config.cameraMergeSmooth%"
-                },
-                "sb4.colors.enabled": {
-                    "type": "boolean",
-                    "default": true,
-                    "description": "%config.colorsEnabled%"
-                },
-                "sb4.colors.iniPath": {
-                    "type": "string",
-                    "default": "",
-                    "description": "%config.colorsIniPath%"
-                },
-                "sb4.coords.coordinateDecimals": {
-                    "type": "number",
-                    "default": 4,
-                    "description": "%config.coordinateDecimals%"
-                },
-                "sb4.coords.angleDecimals": {
-                    "type": "number",
-                    "default": 2,
-                    "description": "%config.angleDecimals%"
-                },
-                "sb4.coords.processOverrides": {
-                    "type": "object",
-                    "default": {},
-                    "description": "%config.processOverrides%",
-                    "properties": {
-                        "gta_sa": {
-                            "type": "object",
-                            "properties": {
-                                "playerPointer": {
-                                    "type": "string"
-                                },
-                                "angleOffset": {
-                                    "type": "string"
-                                }
-                            }
-                        },
-                        "gta-vc": {
-                            "type": "object",
-                            "properties": {
-                                "playerPointer": {
-                                    "type": "string"
-                                },
-                                "angleOffset": {
-                                    "type": "string"
-                                }
-                            }
-                        },
-                        "gta3": {
-                            "type": "object",
-                            "properties": {
-                                "playerPointer": {
-                                    "type": "string"
-                                },
-                                "angleOffset": {
-                                    "type": "string"
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        },
-        "configurationDefaults": {
-            "[sannybuilder-fxt]": {
-                "files.encoding": "windows1252",
-                "editor.suggest.showWords": false,
-                "editor.quickSuggestions": false,
-                "editor.suggestOnTriggerCharacters": false
-            }
-        },
-        "keybindings": [
-            {
-                "key": "f6",
-                "command": "sb4.compileScript",
-                "when": "editorTextFocus"
-            },
-            {
-                "key": "f1",
-                "command": "sb4.expandOpcode",
-                "when": "editorTextFocus \u0026\u0026 resourceLangId == sannybuilder"
-            },
-            {
-                "key": "tab",
-                "command": "sb4.tabFillOpcodeParam",
-                "when": "editorTextFocus \u0026\u0026 resourceLangId == sannybuilder \u0026\u0026 sb4OpcodeParamContext \u0026\u0026 !suggestWidgetVisible \u0026\u0026 !hasSnippetCompletions \u0026\u0026 !inSnippetMode"
-            },
-            {
-                "key": "f7",
-                "command": "sb4.decompileScript",
-                "when": "editorTextFocus"
-            },
-            {
-                "key": "ctrl+alt+2",
-                "command": "sb4.searchOpcodes",
-                "when": "editorTextFocus"
-            },
-            {
-                "key": "ctrl+shift+c",
-                "command": "sb4.insertCoordinates",
-                "when": "editorTextFocus \u0026\u0026 resourceLangId == sannybuilder"
-            },
-            {
-                "key": "ctrl+shift+e",
-                "command": "sb4.insertAngle",
-                "when": "editorTextFocus \u0026\u0026 resourceLangId == sannybuilder"
-            },
-            {
-                "key": "ctrl+shift+enter",
-                "command": "sb4.nextFxtEntry",
-                "when": "editorTextFocus \u0026\u0026 resourceLangId == sannybuilder-fxt"
-            },
-            {
-                "key": "ctrl+alt+m",
-                "command": "sb4.mergeCamera",
-                "when": "editorTextFocus \u0026\u0026 resourceLangId == sannybuilder"
-            },
-            {
-                "key": "f8",
-                "command": "sb4.openGame"
-            },
-            {
-                "key": "f9",
-                "command": "sb4.buildVsix"
-            },
-            {
-                "key": "ctrl+alt+l",
-                "command": "sb4.openLibrary"
-            }
+        "extensions": [
+          ".sb",
+          ".scm",
+          ".cs",
+          ".cs3",
+          ".cs4",
+          ".s",
+          ".cm",
+          ".csa",
+          ".csi"
         ],
-        "languages": [
-            {
-                "id": "sannybuilder",
-                "aliases": [
-                    "Sanny Builder",
-                    "SannyBuilder",
-                    "SB"
-                ],
-                "extensions": [
-                    ".sb",
-                    ".scm",
-                    ".cs",
-                    ".cs3",
-                    ".cs4",
-                    ".s",
-                    ".cm",
-                    ".csa",
-                    ".csi"
-                ],
-                "configuration": "./language-configuration.json",
-                "icon": {
-                    "light": "./images/language-icon-16.png",
-                    "dark": "./images/language-icon-16.png"
-                }
-            },
-            {
-                "id": "sannybuilder-fxt",
-                "aliases": [
-                    "Sanny Builder FXT",
-                    "GTA FXT",
-                    "CLEO Text"
-                ],
-                "extensions": [
-                    ".fxt"
-                ],
-                "configuration": "./fxt-language-configuration.json",
-                "icon": {
-                    "light": "./images/language-icon-16.png",
-                    "dark": "./images/language-icon-16.png"
-                }
-            }
+        "configuration": "./language-configuration.json",
+        "icon": {
+          "light": "./images/language-icon-16.png",
+          "dark": "./images/language-icon-16.png"
+        }
+      },
+      {
+        "id": "sannybuilder-fxt",
+        "aliases": [
+          "Sanny Builder FXT",
+          "GTA FXT",
+          "CLEO Text"
         ],
-        "grammars": [
-            {
-                "language": "sannybuilder",
-                "scopeName": "source.sb4",
-                "path": "./syntax/sb4.tm-language.json",
-                "extensions": [
-                    ".sb",
-                    ".scm",
-                    ".cs",
-                    ".cs3",
-                    ".cs4",
-                    ".s",
-                    ".cm",
-                    ".csa",
-                    ".csi"
-                ]
-            },
-            {
-                "language": "sannybuilder-fxt",
-                "scopeName": "source.fxt",
-                "path": "./syntax/fxt.tm-language.json",
-                "extensions": [
-                    ".fxt"
-                ]
-            }
+        "extensions": [
+          ".fxt"
         ],
-        "snippets": [
-            {
-                "language": "sannybuilder",
-                "path": "./snippets/snippets.json"
-            }
-        ],
-        "semanticTokenScopes": [
-            {
-                "language": "sannybuilder",
-                "scopes": {
-                    "class": [
-                        "class.sb"
-                    ],
-                    "method": [
-                        "method.sb"
-                    ]
-                }
-            }
+        "configuration": "./fxt-language-configuration.json",
+        "icon": {
+          "light": "./images/language-icon-16.png",
+          "dark": "./images/language-icon-16.png"
+        }
+      }
+    ],
+    "grammars": [
+      {
+        "language": "sannybuilder",
+        "scopeName": "source.sb4",
+        "path": "./syntax/sb4.tm-language.json",
+        "extensions": [
+          ".sb",
+          ".scm",
+          ".cs",
+          ".cs3",
+          ".cs4",
+          ".s",
+          ".cm",
+          ".csa",
+          ".csi"
         ]
-    },
-    "keywords": [
-        "sanny builder 4",
-        "sanny builder",
-        "scm",
-        "gta",
-        "cleo"
+      },
+      {
+        "language": "sannybuilder-fxt",
+        "scopeName": "source.fxt",
+        "path": "./syntax/fxt.tm-language.json",
+        "extensions": [
+          ".fxt"
+        ]
+      }
     ],
-    "scripts": {
-        "vscode:prepublish": "npm run compile:release",
-        "compile": "tsc -p tsconfig.json \u0026\u0026 tsc-alias -p tsconfig.json",
-        "compile:release": "tsc -p tsconfig.release.json \u0026\u0026 tsc-alias -p tsconfig.release.json",
-        "watch": "tsc -watch -p tsconfig.json"
-    },
-    "devDependencies": {
-        "@types/node": "^20.19.28",
-        "@types/vscode": "^1.108.1",
-        "@typescript-eslint/eslint-plugin": "^8.52.0",
-        "@typescript-eslint/parser": "^8.52.0",
-        "@vscode/vsce": "^4.0.0",
-        "eslint": "^9.39.2",
-        "typescript": "^5.9.3"
-    },
-    "dependencies": {
-        "tsc-alias": "^1.8.16",
-        "iconv-lite": "^0.7.2",
-        "fast-xml-parser": "^5.3.3"
-    }
+    "snippets": [
+      {
+        "language": "sannybuilder",
+        "path": "./snippets/snippets.json"
+      }
+    ],
+    "semanticTokenScopes": [
+      {
+        "language": "sannybuilder",
+        "scopes": {
+          "class": [
+            "class.sb"
+          ],
+          "method": [
+            "method.sb"
+          ]
+        }
+      }
+    ]
+  },
+  "keywords": [
+    "sanny builder 4",
+    "sanny builder",
+    "scm",
+    "gta",
+    "cleo"
+  ],
+  "scripts": {
+    "vscode:prepublish": "npm run compile:release",
+    "compile": "tsc -p tsconfig.json && tsc-alias -p tsconfig.json",
+    "compile:release": "tsc -p tsconfig.release.json && tsc-alias -p tsconfig.release.json",
+    "watch": "tsc -watch -p tsconfig.json"
+  },
+  "devDependencies": {
+    "@types/node": "^20.19.28",
+    "@types/vscode": "^1.108.1",
+    "@typescript-eslint/eslint-plugin": "^8.52.0",
+    "@typescript-eslint/parser": "^8.52.0",
+    "@vscode/vsce": "^4.0.0",
+    "eslint": "^9.39.2",
+    "typescript": "^5.9.3"
+  },
+  "dependencies": {
+    "tsc-alias": "^1.8.16",
+    "iconv-lite": "^0.7.2",
+    "fast-xml-parser": "^5.3.3"
+  }
 }

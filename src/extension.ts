@@ -1,10 +1,11 @@
-import { CommandManager, FolderManager, GameFolderManager, GtaVersionManager, LanguageManager, StorageDataManager, SyntaxColorManager } from '@managers';
+import { CommandManager, FolderManager, GameFolderManager, GtaVersionManager, LanguageManager, SblClassCompatManager, StorageDataManager, SyntaxColorManager } from '@managers';
 import { BaseProvider, CameraMergeProvider, ClassProvider, CoordsProvider, CommandFormatterProvider, DefinitionSearch, EnumProvider, FxtDiagnostics, FxtNextEntry, JumpIncludeProvider, LibraryProvider, LoopWaitDiagnostics, ModelProvider, OpcodeProvider, OpcodeExpandProvider, OpcodeTabFillProvider, OpcodesSearch, ReferenceSearch, SyntaxColoringProvider } from '@providers';
 import { LocaleManager } from '@i18n';
 import * as vscode from 'vscode';
 import { CompileCommand } from './compiler-tools/compile-command';
 import { DecompileCommand } from './compiler-tools/decompile-command';
 import { DeveloperTools } from './compiler-tools/developer-tools';
+import { BubbleProvider } from './components/bubble.component';
 import { GtaVersionButton } from './components/gta-version-button.component';
 import { FxtEncodingGuard } from './components/fxt-encoding-guard';
 import { VirtualDocumentProvider } from './components/virtual-document-provider.component';
@@ -36,11 +37,14 @@ export async function activate(context: vscode.ExtensionContext) {
     CommandFormatterProvider.getInstance().init();
     FolderManager.getInstance().init(context);
     GameFolderManager.getInstance().init(context);
+    SblClassCompatManager.getInstance().init(context);
+    void SblClassCompatManager.getInstance().sync();
     GtaVersionButton.getInstance().init(context);
     new FxtEncodingGuard().init(context);
     LanguageManager.getInstance().init(context);
     VirtualDocumentProvider.getInstance().init(context);
     RecentFileAutosave.getInstance().init(context);
+    BubbleProvider.getInstance().init(context);
     CompileCommand.getInstance().init(context);
     DecompileCommand.getInstance().init(context);
     DeveloperTools.getInstance().init(context);
@@ -79,4 +83,10 @@ await EnumProvider.getInstance().init();
     DefinitionSearch.getInstance().init();
     ReferenceSearch.getInstance().init();
     OpcodesSearch.getInstance().create();
+}
+
+export async function deactivate() {
+    const bubble = BubbleProvider.getInstance();
+    await bubble.flush();
+    bubble.flushSync();
 }

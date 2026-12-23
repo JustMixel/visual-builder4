@@ -4,6 +4,7 @@
 		"module": "CommonJS",
 		"moduleResolution": "Node",
 		"strict": true,
+		"allowJs": true,
 		"baseUrl": ".",
 		"outDir": "dist",
 		"paths": {
@@ -26,5 +27,13 @@
 		"sourceMap": true,
 		"esModuleInterop": true,
 		"skipLibCheck": true
-	}
+	},
+	"include": [
+		"src/**/*.ts",
+		"src/**/*.js"
+	],
+	"exclude": [
+		"node_modules",
+		"dist"
+	]
 }
