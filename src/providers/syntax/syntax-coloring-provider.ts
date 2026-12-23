@@ -113,17 +113,21 @@ const nameListRe = /[A-Za-z_]\w*/g;
 // El NOMBRE declarado se recuerda por documento y cada uso posterior se colorea
 // como variable (los nombres numéricos 0@/$var ya se colorean por token).
 const DECL_TYPES = '(?:int|float|double|bool|boolean|char|integer|long|short|longstring|shortstring|string|byte|word|dword|array|struct|handle)';
+// `handle` es un tipo de SB4 pero sanny también lo acepta como NOMBRE de
+// variable ("int handle = ..."), así que no puede excluirse del lookahead de
+// falso-nombre: si aparece tras un tipo es el nombre declarado.
+const NON_NAME_WORDS = '(?:var|end|int|float|double|bool|boolean|char|integer|long|short|longstring|shortstring|string|byte|word|dword|array|struct)';
 // "int speed" / "int VAR1, VAR2, VAR3, VAR4, VAR5" — tipo seguido de UNA lista
 // de nombres separada por comas. El grupo 2 es el resto de la lista; el
 // lookahead excluye keywords/tipos como falso-nombre (p. ej. "int end" no
 // debe declarar "end").
-const DECL_TYPE_NAME_RE = new RegExp(`\\b${DECL_TYPES}\\b\\s+(?!(?:var|end|${DECL_TYPES})\\b)([A-Za-z_]\\w*)((?:\\s*,\\s*[A-Za-z_]\\w*)*)`, 'g');
+const DECL_TYPE_NAME_RE = new RegExp(`\\b${DECL_TYPES}\\b\\s+(?!(?:${NON_NAME_WORDS})\\b)([A-Za-z_]\\w*)((?:\\s*,\\s*[A-Za-z_]\\w*)*)`, 'g');
 // "  speed: int", "  speed = 0.0: float", "  VAR1, VAR2 = 0 : int" — dentro de
 // bloques var ... end. Con lookahead hasta ": <tipo>", TODOS los nombres de la
 // lista (comas) se capturan; el prefijo no permite keywords/tipos como
 // falso-nombre y `(?:^|,)\s*` exige un límite previo (un '$' delante → no
 // matchea "global" de "$global").
-const DECL_NAME_TYPE_RE = new RegExp(`(?:^|[,;])\\s*(?!(?:var|end|${DECL_TYPES})\\b)([A-Za-z_]\\w*)(?=[^:\\n]*:\\s*${DECL_TYPES}\\b)`, 'g');
+const DECL_NAME_TYPE_RE = new RegExp(`(?:^|[,;])\\s*(?!(?:${NON_NAME_WORDS})\\b)([A-Za-z_]\\w*)(?=[^:\\n]*:\\s*${DECL_TYPES}\\b)`, 'g');
 // "[var speed: int]" / "[var a, b: int]" — anotación de variables de la
 // extensión (los nombres se separan por coma).
 const DECL_BRACKET_RE = /\[var\s+([A-Za-z_]\w*(?:\s*,\s*[A-Za-z_]\w*)*)\s*:/gi;
@@ -917,16 +921,26 @@ export class SyntaxColoringProvider extends Singleton {
 					return CATEGORY_KEYWORDS_BOOLEAN;
 				}
 
-				if (KEYWORDS.has(word)) {
-					return CATEGORY_KEYWORDS;
-				}
-
 				// Variable declarada con su tipo (int speed, bloque var...end,
 				// [var x: int]): TODO uso (declaración + usos posteriores) se
 				// mantiene como variable aunque el token sea un identificador
 				// común, sin importar que coincida con opcodes/clases/enums.
+				// Va ANTES de KEYWORDS porque `handle` está en esa lista pero
+				// sanny lo acepta como nombre ("int handle = ...").
 				if (declared.has(word)) {
 					return CATEGORY_VARIABLES;
+				}
+
+				// `handle` está en KEYWORDS (es un tipo del lenguaje) pero en
+				// SBL es el nombre habitual del handle y sanny lo acepta como
+				// identificador. También debe pintarse como variable en
+				// fragmentos sueltos donde no aparece su declaración.
+				if (word === 'handle') {
+					return CATEGORY_VARIABLES;
+				}
+
+				if (KEYWORDS.has(word)) {
+					return CATEGORY_KEYWORDS;
 				}
 
 				// Nombres de opcodes SBL/Legacy reconocidos en la librería del

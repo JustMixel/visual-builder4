@@ -2,7 +2,7 @@
   "name": "visual-builder-4",
   "displayName": "Visual Builder 4",
   "description": "Extension that replaces the editor Sanny builder 4",
-  "version": "0.1.1",
+  "version": "0.2.0",
   "publisher": "eos-mixel",
   "author": "EOS, Mixel",
   "license": "MIT",
@@ -137,6 +137,10 @@
       {
         "command": "sb4.openBubble",
         "title": "%command.openBubble%"
+      },
+      {
+        "command": "sb4.showCompileReport",
+        "title": "%command.showCompileReport%"
       }
     ],
     "configuration": {

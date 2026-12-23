@@ -1,6 +1,5 @@
 import { normalizeScopePath, Singleton, StorageKey, writeFileAtomic } from '@utils';
 import { LocaleManager } from '@i18n';
-import { randomBytes } from 'crypto';
 import * as fs from 'fs';
 import * as path from 'path';
 import * as vscode from 'vscode';
@@ -180,7 +179,10 @@ export class BubbleProvider extends Singleton {
 	}
 
 	private render(panel: vscode.WebviewPanel): void {
-		panel.webview.html = this.html();
+		const html = this.html(panel.webview);
+		if (html) {
+			panel.webview.html = html;
+		}
 	}
 
 	private onMessage(message: unknown): void {
@@ -189,7 +191,10 @@ export class BubbleProvider extends Singleton {
 		}
 		const data = message as { type?: unknown; scope?: unknown; lines?: unknown; updatedAt?: unknown };
 		if (data.type === 'ready') {
-			this.postStyles();
+			try {
+				this.postStyles();
+			} catch {
+			}
 			this.postState(this.takeFocus());
 			return;
 		}
@@ -221,7 +226,9 @@ export class BubbleProvider extends Singleton {
 			highlights: this.computeHighlights(lines),
 			texts: {
 				placeholder: this.t('bubble.placeholder'),
-				remove: this.t('bubble.remove')
+				remove: this.t('bubble.remove'),
+				cut: this.t('bubble.cut'),
+				drag: this.t('bubble.drag')
 			},
 			focus
 		});
@@ -258,11 +265,11 @@ export class BubbleProvider extends Singleton {
 	}
 
 	private computeHighlights(lines: string[]): HighlightSegment[][] {
-		const provider = SyntaxColoringProvider.getInstance();
-		if (!provider.isInitialized()) {
-			return lines.map(() => []);
-		}
 		try {
+			const provider = SyntaxColoringProvider.getInstance();
+			if (!provider.isInitialized()) {
+				return lines.map(() => []);
+			}
 			return provider.highlightLines(lines);
 		} catch {
 			return lines.map(() => []);
@@ -383,506 +390,36 @@ export class BubbleProvider extends Singleton {
 		}
 	}
 
-	private html(): string {
-		const nonce = randomBytes(16).toString('base64');
+	private html(webview: vscode.Webview): string {
+		const context = this.context;
+		if (!context) {
+			return '';
+		}
+		const base = vscode.Uri.joinPath(context.extensionUri, 'src', 'views', 'bubble');
+		const styleUri = webview.asWebviewUri(vscode.Uri.joinPath(base, 'styles.css')).toString();
+		const scriptUri = webview.asWebviewUri(vscode.Uri.joinPath(base, 'script.js')).toString();
+		const bootText = this.escapeHtml(this.t('bubble.placeholder'));
 		return `<!DOCTYPE html>
 <html lang="en">
 <head>
 <meta charset="UTF-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'nonce-${nonce}';">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src ${webview.cspSource} 'unsafe-inline'; script-src ${webview.cspSource};">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<style>
-html, body {
-	height: 100%;
-}
-body {
-	margin: 0;
-	padding: 8px 0;
-	background: var(--vscode-editor-background);
-	color: var(--vscode-editor-foreground);
-	font-family: var(--vscode-editor-font-family, monospace);
-	font-size: var(--vscode-editor-font-size, 13px);
-	overflow: auto;
-}
-#list {
-	display: flex;
-	flex-direction: column;
-	min-height: 100%;
-}
-.row {
-	display: flex;
-	align-items: center;
-	min-height: 28px;
-	padding: 0 10px 0 18px;
-	border-bottom: 1px solid var(--vscode-panel-border, rgba(128, 128, 128, 0.35));
-}
-.row:first-child {
-	border-top: 1px solid var(--vscode-panel-border, rgba(128, 128, 128, 0.35));
-}
-.row.focused {
-	background: var(--vscode-editor-lineHighlightBackground, rgba(128, 128, 128, 0.08));
-}
-.editor-wrap {
-	position: relative;
-	flex: 1;
-	min-width: 0;
-	height: 28px;
-	overflow: hidden;
-}
-.highlight {
-	position: absolute;
-	inset: 0;
-	overflow: hidden;
-	white-space: pre;
-	pointer-events: none;
-	color: inherit;
-	font: inherit;
-	line-height: 28px;
-}
-.highlight .plainText {
-	color: var(--vscode-editor-foreground);
-}
-.highlight .comments { color: #6A9955; }
-.highlight .labels { color: #DCDCAA; }
-.highlight .variables { color: #9CDCFE; }
-.highlight .keywords { color: #C586C0; }
-.highlight .keywordsIf { color: #569CD6; }
-.highlight .keywordsSwitch { color: #C586C0; }
-.highlight .keywordsLoop { color: #C586C0; }
-.highlight .keywordsBoolean { color: #569CD6; }
-.highlight .numbers { color: #B5CEA8; }
-.highlight .strings { color: #CE9178; }
-.highlight .models { color: #4EC9B0; }
-.highlight .classes { color: #4AAE98; }
-.highlight .commands { color: #DBDCAC; }
-.highlight .opcodes { color: #DCDCAA; }
-.highlight .directives { color: #FFFF00; }
-.highlight .constants { color: #4FC1FF; }
-.highlight .enums { color: #B8D7A3; }
-.highlight .symbols { color: #D4D4D4; }
-.row input {
-	position: relative;
-	width: 100%;
-	height: 100%;
-	box-sizing: border-box;
-	padding: 0;
-	border: 0;
-	outline: 0;
-	background: transparent;
-	color: transparent;
-	caret-color: var(--vscode-editorCursor-foreground);
-	font: inherit;
-	line-height: 28px;
-	text-shadow: none;
-}
-.row input::selection {
-	background: color-mix(in srgb, var(--vscode-editor-selectionBackground, #264F78) 55%, transparent);
-}
-.row input::placeholder {
-	color: var(--vscode-descriptionForeground);
-	font-style: italic;
-	-webkit-text-fill-color: var(--vscode-descriptionForeground);
-}
-.remove {
-	visibility: hidden;
-	padding: 0 4px;
-	border: 0;
-	background: transparent;
-	color: var(--vscode-descriptionForeground);
-	font: inherit;
-	cursor: pointer;
-}
-.row:hover .remove, .row.focused .remove {
-	visibility: visible;
-}
-.row.placeholder .remove {
-	display: none;
-}
-.remove:hover {
-	color: var(--vscode-errorForeground);
-}
-</style>
+<link rel="stylesheet" href="${styleUri}">
 </head>
 <body>
+<div id="bubble-boot">${bootText}</div>
 <div id="list" role="list"></div>
-<script nonce="${nonce}">
-(function () {
-	const vscode = acquireVsCodeApi();
-	const list = document.getElementById('list');
-	let lines = [''];
-	let scope = '';
-	let texts = { placeholder: '', remove: '' };
-	let styles = {};
-	let highlights = [];
-
-	function styleText(style) {
-		if (!style) {
-			return '';
-		}
-		let text = '';
-		if (style.color) {
-			text += 'color:' + style.color + ';';
-		}
-		if (style.bold) {
-			text += 'font-weight:bold;';
-		}
-		if (style.italic) {
-			text += 'font-style:italic;';
-		}
-		if (style.underline && style.strikethrough) {
-			text += 'text-decoration:underline line-through;';
-		} else if (style.underline) {
-			text += 'text-decoration:underline;';
-		} else if (style.strikethrough) {
-			text += 'text-decoration:line-through;';
-		}
-		return text;
-	}
-
-	function applyStyles() {
-		if (!styles || Object.keys(styles).length === 0) {
-			return;
-		}
-		let styleEl = document.getElementById('bubble-styles');
-		if (!styleEl) {
-			styleEl = document.createElement('style');
-			styleEl.id = 'bubble-styles';
-			document.head.appendChild(styleEl);
-		}
-		let css = '';
-		for (const category in styles) {
-			if (!Object.prototype.hasOwnProperty.call(styles, category)) {
-				continue;
-			}
-			const s = styleText(styles[category]);
-			if (s) {
-				css += '.highlight .' + category + ' {' + s + '}' + String.fromCharCode(10);
-			}
-		}
-		styleEl.textContent = css;
-	}
-
-	function renderHighlights() {
-		const rows = list.querySelectorAll('.row');
-		for (let i = 0; i < rows.length; i++) {
-			const row = rows[i];
-			const wrap = row.querySelector('.editor-wrap');
-			if (!wrap) {
-				continue;
-			}
-			const hl = wrap.querySelector('.highlight');
-			const input = wrap.querySelector('input');
-			if (!hl) {
-				continue;
-			}
-			const segs = highlights[i] || [];
-			if (segs.length === 0) {
-				hl.textContent = lines[i] || '';
-			} else {
-				hl.innerHTML = '';
-				for (let s = 0; s < segs.length; s++) {
-					const seg = segs[s];
-					const text = typeof seg.text === 'string' ? seg.text : '';
-					if (text.length === 0) {
-						continue;
-					}
-					if (!seg.category || seg.category === 'plainText') {
-						const span = document.createElement('span');
-						span.className = 'plainText';
-						span.textContent = text;
-						hl.appendChild(span);
-						continue;
-					}
-					const span = document.createElement('span');
-					span.className = seg.category;
-					span.textContent = text;
-					hl.appendChild(span);
-				}
-			}
-			if (input) {
-				hl.scrollLeft = input.scrollLeft;
-			}
-		}
-	}
-
-	function dataLines() {
-		const out = lines.slice();
-		while (out.length > 0 && out[out.length - 1] === '') {
-			out.pop();
-		}
-		return out;
-	}
-
-	function persist() {
-		const data = dataLines();
-		const updatedAt = Date.now();
-		vscode.postMessage({ type: 'update', scope: scope, lines: data, updatedAt: updatedAt });
-		try {
-			vscode.setState({ scope: scope, lines: data, updatedAt: updatedAt });
-		} catch (e) {}
-	}
-
-	function ensureTrailingEmpty() {
-		if (lines.length === 0 || lines[lines.length - 1] !== '') {
-			lines.push('');
-		}
-	}
-
-	function syncScroll(input) {
-		const row = input.parentNode ? input.parentNode.parentNode : null;
-		if (!row) {
-			return;
-		}
-		const hl = row.querySelector('.highlight');
-		if (hl) {
-			hl.scrollLeft = input.scrollLeft;
-		}
-	}
-
-	function focusRow(index) {
-		const inputs = list.querySelectorAll('input');
-		if (inputs.length === 0) {
-			return;
-		}
-		const target = inputs[Math.max(0, Math.min(index, inputs.length - 1))];
-		target.focus();
-		const end = target.value.length;
-		try {
-			target.setSelectionRange(end, end);
-		} catch (error) {
-		}
-	}
-
-	function makeRow(value, index) {
-		const row = document.createElement('div');
-		row.className = 'row';
-		if (index === lines.length - 1 && value === '') {
-			row.classList.add('placeholder');
-		}
-		row.setAttribute('role', 'listitem');
-
-		const wrap = document.createElement('div');
-		wrap.className = 'editor-wrap';
-
-		const highlight = document.createElement('div');
-		highlight.className = 'highlight';
-		wrap.appendChild(highlight);
-
-		const input = document.createElement('input');
-		input.type = 'text';
-		input.spellcheck = false;
-		input.setAttribute('autocomplete', 'off');
-		input.value = value;
-		input.placeholder = texts.placeholder;
-		wrap.appendChild(input);
-
-		row.appendChild(wrap);
-
-		const remove = document.createElement('button');
-		remove.type = 'button';
-		remove.className = 'remove';
-		remove.textContent = String.fromCharCode(215);
-		remove.title = texts.remove;
-		remove.setAttribute('aria-label', texts.remove);
-		row.appendChild(remove);
-
-		row.addEventListener('mousedown', function (event) {
-			if (event.target === row) {
-				event.preventDefault();
-				input.focus();
-			}
-		});
-
-		input.addEventListener('input', function () {
-			lines[index] = input.value;
-			highlights[index] = [];
-			if (index === lines.length - 1) {
-				if (input.value !== '') {
-					row.classList.remove('placeholder');
-					lines.push('');
-					list.appendChild(makeRow('', lines.length - 1));
-				} else {
-					row.classList.add('placeholder');
-				}
-			}
-			renderHighlights();
-			persist();
-		});
-
-		input.addEventListener('scroll', function () {
-			syncScroll(input);
-		});
-
-		input.addEventListener('keydown', function (event) {
-			if ((event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey) {
-				const key = event.key.toLowerCase();
-				const hasSelection = typeof input.selectionStart === 'number' && typeof input.selectionEnd === 'number' && input.selectionStart !== input.selectionEnd;
-				if (!hasSelection && input.value !== '' && (key === 'c' || key === 'x')) {
-					event.preventDefault();
-					vscode.postMessage({ type: 'copy', text: input.value });
-					if (key === 'x') {
-						removeAt(index, index);
-					}
-					return;
-				}
-				if (key === '/') {
-					event.preventDefault();
-					const current = input.value;
-					const trimmed = current.replace(/^\s+/, '');
-					const leading = current.slice(0, current.length - trimmed.length);
-					if (trimmed.startsWith('//')) {
-						const uncommented = trimmed.replace(/^\/\//, '').replace(/^\s+/, '');
-						input.value = leading + uncommented;
-					} else if (trimmed.length === 0) {
-						input.value = leading + '// ';
-					} else {
-						input.value = leading + '// ' + trimmed;
-					}
-					lines[index] = input.value;
-					highlights[index] = [];
-					renderHighlights();
-					persist();
-					return;
-				}
-			}
-			if (event.key === 'Enter') {
-				event.preventDefault();
-				if (index < lines.length - 1) {
-					focusRow(index + 1);
-				} else if (input.value !== '') {
-					row.classList.remove('placeholder');
-					lines.push('');
-					list.appendChild(makeRow('', lines.length - 1));
-					renderHighlights();
-					focusRow(index + 1);
-					persist();
-				}
-				return;
-			}
-			if (event.key === 'Backspace' && input.value === '' && index > 0) {
-				event.preventDefault();
-				removeAt(index, index - 1);
-			}
-		});
-
-		input.addEventListener('paste', function (event) {
-			const clipboard = event.clipboardData || window.clipboardData;
-			if (!clipboard) {
-				return;
-			}
-			const text = clipboard.getData('text');
-			if (!text) {
-				return;
-			}
-			const cr = String.fromCharCode(13);
-			const lf = String.fromCharCode(10);
-			const splitLines = function (value) {
-				return value.split(cr + lf).join(lf).split(cr).join(lf).split(lf);
-			};
-			if (splitLines(text).length <= 1) {
-				return;
-			}
-			event.preventDefault();
-			const start = typeof input.selectionStart === 'number' ? input.selectionStart : input.value.length;
-			const end = typeof input.selectionEnd === 'number' ? input.selectionEnd : start;
-			const combined = input.value.slice(0, start) + text + input.value.slice(end);
-			const inserted = splitLines(combined);
-			while (inserted.length > 1 && inserted[inserted.length - 1] === '') {
-				inserted.pop();
-			}
-			lines.splice.apply(lines, [index, 1].concat(inserted));
-			ensureTrailingEmpty();
-			highlights = [];
-			render(index + inserted.length - 1);
-			persist();
-		});
-
-		input.addEventListener('focus', function () {
-			row.classList.add('focused');
-		});
-
-		input.addEventListener('blur', function () {
-			row.classList.remove('focused');
-		});
-
-		remove.addEventListener('mousedown', function (event) {
-			event.preventDefault();
-			event.stopPropagation();
-			removeAt(index, index);
-		});
-
-		return row;
-	}
-
-	function render(focusIndex) {
-		list.innerHTML = '';
-		if (lines.length === 0) {
-			lines = [''];
-		}
-		for (let i = 0; i < lines.length; i++) {
-			list.appendChild(makeRow(lines[i], i));
-		}
-		applyStyles();
-		renderHighlights();
-		if (typeof focusIndex === 'number' && focusIndex >= 0) {
-			focusRow(focusIndex);
-		}
-	}
-
-	function removeAt(index, focusIndex) {
-		highlights = [];
-		if (lines.length <= 1) {
-			lines = [''];
-			render(0);
-			persist();
-			return;
-		}
-		lines.splice(index, 1);
-		ensureTrailingEmpty();
-		const target = typeof focusIndex === 'number' ? focusIndex : index - 1;
-		render(Math.max(0, Math.min(target, lines.length - 1)));
-		persist();
-	}
-
-	window.addEventListener('message', function (event) {
-		const message = event.data;
-		if (!message || typeof message !== 'object') {
-			return;
-		}
-		if (message.type === 'styles') {
-			styles = message.styles || {};
-			applyStyles();
-			return;
-		}
-		if (message.type === 'highlights') {
-			if (typeof message.scope === 'string' && message.scope !== scope) {
-				return;
-			}
-			highlights = Array.isArray(message.highlights) ? message.highlights : [];
-			renderHighlights();
-			return;
-		}
-		if (message.type === 'state') {
-			scope = typeof message.scope === 'string' ? message.scope : '';
-			if (message.texts && typeof message.texts === 'object') {
-				texts.placeholder = typeof message.texts.placeholder === 'string' ? message.texts.placeholder : texts.placeholder;
-				texts.remove = typeof message.texts.remove === 'string' ? message.texts.remove : texts.remove;
-			}
-			const incoming = Array.isArray(message.lines)
-				? message.lines.filter(function (line) { return typeof line === 'string'; })
-				: [];
-			highlights = Array.isArray(message.highlights) ? message.highlights : [];
-			lines = incoming.slice();
-			ensureTrailingEmpty();
-			render(message.focus ? lines.length - 1 : -1);
-			return;
-		}
-	});
-
-	vscode.postMessage({ type: 'ready' });
-})();
-</script>
+<script src="${scriptUri}"></script>
 </body>
 </html>`;
+	}
+
+	private escapeHtml(value: string): string {
+		return value
+			.replace(/&/g, '&amp;')
+			.replace(/</g, '&lt;')
+			.replace(/>/g, '&gt;')
+			.replace(/"/g, '&quot;');
 	}
 }

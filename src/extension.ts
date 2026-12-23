@@ -7,6 +7,7 @@ import { DecompileCommand } from './compiler-tools/decompile-command';
 import { DeveloperTools } from './compiler-tools/developer-tools';
 import { BubbleProvider } from './components/bubble.component';
 import { GtaVersionButton } from './components/gta-version-button.component';
+import { CompileReport } from './components/compile-report.component';
 import { FxtEncodingGuard } from './components/fxt-encoding-guard';
 import { VirtualDocumentProvider } from './components/virtual-document-provider.component';
 import { RecentFileAutosave } from './components/recent-file-autosave.component';
@@ -40,6 +41,7 @@ export async function activate(context: vscode.ExtensionContext) {
     SblClassCompatManager.getInstance().init(context);
     void SblClassCompatManager.getInstance().sync();
     GtaVersionButton.getInstance().init(context);
+    CompileReport.getInstance().init(context);
     new FxtEncodingGuard().init(context);
     LanguageManager.getInstance().init(context);
     VirtualDocumentProvider.getInstance().init(context);

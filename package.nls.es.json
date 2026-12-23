@@ -26,6 +26,7 @@
   "command.openLibrary": "VB4: Abrir la Biblioteca de Sanny Builder (Ctrl+Alt+L)",
   "command.openBubble": "VB4: Abrir burbuja (Ctrl+Alt+B)",
   "config.title": "VB4",
+  "command.showCompileReport": "VB4: Mostrar report de compilaci�n",
   "config.language": "Idioma de la interfaz de la extensión. Usa 'VB4: Seleccionar idioma' para elegir un idioma incluido o importado.",
   "config.openGameQuickLoad": "Carga rápida al abrir el juego (F8): oculta temporalmente los vídeos de intro/pantallas de inicio y los restaura cuando el juego se cierra (como Sanny Builder). Solo aplica a GTA SA.",
   "config.toastAutoDismiss": "Oculta por sí solos los toasts informativos de la extensión tras un rato (en vez de dejarlos en el centro de notificaciones).",

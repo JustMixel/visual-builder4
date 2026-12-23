@@ -2,9 +2,37 @@
 
 Todas las notas de las versiones de **Visual Builder 4** viven acá. El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.0.0/).
 
-## [0.1.1] — en curso
+## [Unreleased]
+
+### Corregido
+
+- **El compilador propio ya reproduce byte a byte el `main.txt` real**: el proyecto de
+  Stranded Deep genera un `main.scm` de 450 717 B y un `script.img` de 63 488 B
+  idénticos a los de Sanny Builder 4.2.0, incluidos los scripts externos y el header.
+- **`break` dentro de un `switch`**: ahora salta al final del bucle más cercano (o al
+  final del `switch` si no hay bucle) y no duplica el salto de cierre del `case`.
+- **Comandos/miembros duplicados de la biblioteca**: cuando el mismo nombre existe en
+  varias extensiones, se usa la última definición, igual que Sanny Builder. Corrige,
+  por ejemplo, `Pad.IsKeyJustPressed` (`2080` en vez de `0E3D`).
+- **Arrays locales con nombre** (`float arr[3]`): `arr[0]` y `...arr` usan locales
+  contiguos como en Sanny Builder; el índice dinámico conserva el formato clásico.
+
+## [0.2.0] — 2026-10-30
 
 ### Añadido
+
+- **Compilador y descompilador propios (F6/F7)**: en GTA SA (`sa_sbl`) la extensión
+  ya no necesita `sanny.exe` para compilar ni descompilar. El backend nuevo
+  (`sb4.compiler.backend`, por defecto `own`) escribe el binario y el `script.img`
+  directamente, sin proceso externo ni esperas a que se asiente la escritura, y los
+  errores se marcan en la línea real que reporta el parser. Si elegís `sanny` o el
+  modo no es `sa_sbl`, se sigue usando Sanny Builder como respaldo.
+
+- **Report de compilación**: la ventanita "Report" de Sanny Builder ahora vive en
+  VS Code. Un chip en la barra de estado resume cada compilación (MAIN size, misión
+  más grande, scripts externos, espacio de variables globales, header, fuente
+  embebido y tiempo) y el comando **VB4: Mostrar report de compilación** abre el
+  historial completo en el canal `VB4 Compile Report`.
 
 - **Compatibilidad con GTA 1.0 clásico dentro de los modos SBL** (SA y VC): los
   scripts que usan los nombres de método del intérprete clásico compilan sin
@@ -19,9 +47,11 @@ Todas las notas de las versiones de **Visual Builder 4** viven acá. El formato 
 - **Burbuja (Bubble)** (`Ctrl+Alt+B`): pestaña movible, sin menú de guardado, que
   funciona como una consola de líneas para guardar opcodes, variables y fragmentos
   de código por proyecto. Se puede copiar, cortar y pegar línea por línea; el
-  contenido se autoguarda y se restaura al reabrir. Colorea la sintaxis SBL y
-  Legacy (opcodes, parámetros, variables, clases, strings…) siguiendo el tema
-  activo y se actualiza cuando cambiás de tema.
+  contenido se autoguarda y se restaura al reabrir. Las líneas se pueden
+  reordenar arrastrando, y hacer clic en el placeholder (o Enter en la última
+  línea) agrega un slot vacío. Colorea la sintaxis SBL y Legacy (opcodes,
+  parámetros, variables, clases, strings…) siguiendo el tema activo y se
+  actualiza cuando cambiás de tema.
 
 - **Categoría de color `opcodes`**: los nombres de opcode SBL/Legacy (`wait`,
   `load_scene`, `create_char`…) y su código numérico (`0005:`, `004D:`) ahora
@@ -38,6 +68,18 @@ Todas las notas de las versiones de **Visual Builder 4** viven acá. El formato 
   resuelve sin distinguir mayúsculas, tanto al leer el tema activo como al
   importar un tema de SB4. También se aplica el estilo (por ejemplo, la negrita)
   que el tema por defecto define para esos keywords.
+
+- **`handle` no siempre se coloreaba como variable**: cuando se usaba fuera de
+  una declaración o coincidía con una palabra clave, caía en la categoría de
+  keywords. Ahora `handle` se detecta como variable en todas sus formas,
+  incluidas las declaraciones `int handle` y `handle: int`.
+
+- **Los temas viejos no tenían la categoría `opcodes`**: al separarla de
+  `plainText`, los temas creados antes del cambio mostraban los opcodes con el
+  color por defecto (`#DCDCAA`). Ahora la extensión completa los `.ini` de temas
+  con las categorías que falten (sin tocar el tema activo), la plantilla por
+  defecto se genera completa y la importación de temas incluye todas las
+  categorías.
 
 - **El error de compilación marcaba la línea equivocada y te echaba al principio
   del archivo**: Sanny Builder no siempre da la línea real del error (hay

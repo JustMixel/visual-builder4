@@ -152,6 +152,10 @@ export class SyntaxColorManager extends Singleton {
 					await this.configureIniPath(preserved);
 				}
 			}
+
+			// Los temas viejos (incluido vb4-colors.ini copiado antes de que
+			// existiera una categoría nueva) se completan con los defaults.
+			await this.syncAllThemeFiles();
 		} catch {
 			// Migración best-effort: ante cualquier error se conserva lo existente.
 		}
@@ -171,9 +175,171 @@ export class SyntaxColorManager extends Singleton {
 				return;
 			}
 		} catch {
-			// Se cae al esqueleto mínimo.
+			// Se cae a la plantilla generada.
 		}
-		await fsp.writeFile(target, '; VB4 - Default syntax colors\n[syntax]\n', 'utf-8');
+		await fsp.writeFile(target, this.buildDefaultThemeContent(), 'utf-8');
+	}
+
+	/** Plantilla completa del tema por defecto (todas las categorías). */
+	private buildDefaultThemeContent(): string {
+		const lines = ['; VB4 - Default syntax colors', '[syntax]'];
+
+		for (const category of this.getCategories()) {
+			const style = DEFAULT_STYLES[category] ?? {};
+			if (style.color) {
+				lines.push(`${category}.color=${style.color}`);
+			}
+			for (const prop of ['bold', 'italic', 'underline', 'strikethrough'] as const) {
+				lines.push(`${category}.style.${prop}=${style[prop] ? 1 : 0}`);
+			}
+		}
+
+		return lines.join('\n') + '\n';
+	}
+
+	/**
+	 * Completa todos los .ini de la carpeta de temas (incluido el tema por
+	 * defecto) con las categorías que falten. No reescribe claves existentes:
+	 * solo agrega categorías completas con los valores por defecto actuales.
+	 */
+	private async syncAllThemeFiles(): Promise<boolean> {
+		const dir = this.getExtensionThemesDir();
+		let files: string[];
+		try {
+			files = (await fsp.readdir(dir)).filter(file => file.toLowerCase().endsWith('.ini'));
+		} catch {
+			return false;
+		}
+
+		// El tema activo del usuario no se toca: las categorías que le falten
+		// se resuelven con DEFAULT_STYLES. El tema por defecto sí se completa.
+		const configured = vscode.workspace.getConfiguration('sb4').get<string>('colors.iniPath')?.trim();
+		const defaultPath = path.resolve(this.getDefaultThemePath()).toLowerCase();
+		const skipPath = configured && path.resolve(configured).toLowerCase() !== defaultPath
+			? path.resolve(configured).toLowerCase()
+			: undefined;
+
+		let changed = false;
+		for (const file of files) {
+			const filePath = path.resolve(dir, file);
+			if (skipPath && filePath.toLowerCase() === skipPath) {
+				continue;
+			}
+			if (await this.completeThemeFile(filePath)) {
+				changed = true;
+			}
+		}
+		return changed;
+	}
+
+	private async completeThemeFile(filePath: string): Promise<boolean> {
+		let content: string;
+		try {
+			content = await fsp.readFile(filePath, 'utf-8');
+		} catch {
+			return false;
+		}
+
+		const completed = this.completeThemeContent(content);
+		if (completed === content) {
+			return false;
+		}
+
+		try {
+			await fsp.writeFile(filePath, completed, 'utf-8');
+			return true;
+		} catch {
+			return false;
+		}
+	}
+
+	/**
+	 * Agrega las categorías ausentes a un .ini de tema. Solo escribe bloques
+	 * nuevos al final de [syntax]; conserva comentarios, orden y claves
+	 * existentes tal cual.
+	 */
+	private completeThemeContent(content: string): string {
+		const lines = content.split(/\r?\n/);
+		let syntaxStart = -1;
+		let syntaxEnd = lines.length;
+
+		for (let i = 0; i < lines.length; i++) {
+			const line = lines[i].trim();
+			if (!line.startsWith('[') || !line.endsWith(']')) {
+				continue;
+			}
+			if (line.slice(1, -1).trim().toLowerCase() !== 'syntax') {
+				continue;
+			}
+
+			syntaxStart = i;
+			for (let j = i + 1; j < lines.length; j++) {
+				const next = lines[j].trim();
+				if (next.startsWith('[') && next.endsWith(']')) {
+					syntaxEnd = j;
+					break;
+				}
+			}
+			break;
+		}
+
+		const present = new Set<string>();
+		if (syntaxStart >= 0) {
+			for (let i = syntaxStart + 1; i < syntaxEnd; i++) {
+				const line = lines[i].trim();
+				if (!line || line.startsWith(';')) {
+					continue;
+				}
+				const eq = line.indexOf('=');
+				if (eq < 0) {
+					continue;
+				}
+				const key = line.slice(0, eq).trim();
+				const dot = key.indexOf('.');
+				if (dot < 0) {
+					continue;
+				}
+				const category = this.canonicalCategory(key.slice(0, dot));
+				if (category) {
+					present.add(category);
+				}
+			}
+		}
+
+		const missing: string[] = [];
+		for (const category of this.getCategories()) {
+			if (present.has(category)) {
+				continue;
+			}
+
+			const style = DEFAULT_STYLES[category] ?? {};
+			if (style.color) {
+				missing.push(`${category}.color=${style.color}`);
+			}
+			for (const prop of ['bold', 'italic', 'underline', 'strikethrough'] as const) {
+				missing.push(`${category}.style.${prop}=${style[prop] ? 1 : 0}`);
+			}
+		}
+
+		if (missing.length === 0) {
+			return content;
+		}
+
+		if (syntaxStart < 0) {
+			const separator = content.length > 0 && !content.endsWith('\n') ? '\n' : '';
+			return `${content}${separator}[syntax]\n${missing.join('\n')}\n`;
+		}
+
+		// Antes de la siguiente sección o del final, pero después del último
+		// contenido real de [syntax] (sin comerse las líneas en blanco).
+		let insertAt = syntaxEnd;
+		while (insertAt > syntaxStart + 1 && lines[insertAt - 1].trim() === '') {
+			insertAt -= 1;
+		}
+		lines.splice(insertAt, 0, ...missing);
+
+		const result = lines.join('\n');
+		return result.endsWith('\n') ? result : `${result}\n`;
 	}
 
 	/**
@@ -971,28 +1137,46 @@ export class SyntaxColorManager extends Singleton {
 			return resolve(variables.get(value.toLowerCase()) ?? '', depth + 1);
 		};
 
-		const lines: string[] = [
-			`; Converted from SB4 theme: ${path.basename(filePath)}`,
-			'; Imported by "SB4: Import Theme". Alias + style.* con el formato de la extension.',
-			'[syntax]'
-		];
-
+		const imported: Record<string, SyntaxColorStyle> = {};
 		for (const [rawCategory, props] of syntax) {
 			const category = this.mapThemeCategory(rawCategory);
 			if (!category) {
 				continue;
 			}
 
+			const style = imported[category] ?? {};
 			const color = resolve(props.get('color') ?? '');
 			if (color) {
-				lines.push(`${category}.color=${color}`);
+				style.color = color;
 			}
 
 			for (const styleProp of ['bold', 'italic', 'underline', 'strikethrough'] as const) {
 				const raw = props.get(`style.${styleProp}`) ?? props.get(`style.${styleProp === 'strikethrough' ? 'struckout' : styleProp}`);
 				if (raw !== undefined) {
-					lines.push(`${category}.style.${styleProp}=${BOOLEAN_TRUE.has(raw.toLowerCase()) ? 1 : 0}`);
+					style[styleProp] = BOOLEAN_TRUE.has(raw.toLowerCase());
 				}
+			}
+
+			imported[category] = style;
+		}
+
+		const lines: string[] = [
+			`; Converted from SB4 theme: ${path.basename(filePath)}`,
+			'; Imported by "SB4: Import Theme". Alias + style.* con el formato de la extension.',
+			'[syntax]'
+		];
+
+		// Se emiten todas las categorías: las que trae el tema conservan su
+		// color/estilos y las que no trae usan la plantilla por defecto.
+		for (const category of this.getCategories()) {
+			const defaults = DEFAULT_STYLES[category] ?? {};
+			const style = { ...defaults, ...(imported[category] ?? {}) };
+			const color = this.normalizeHex(style.color ?? '') ?? defaults.color;
+			if (color) {
+				lines.push(`${category}.color=${color}`);
+			}
+			for (const prop of ['bold', 'italic', 'underline', 'strikethrough'] as const) {
+				lines.push(`${category}.style.${prop}=${style[prop] ? 1 : 0}`);
 			}
 		}
 

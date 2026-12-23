@@ -8,10 +8,11 @@ import * as vscode from 'vscode';
 import { FolderManager, GameFolderManager, GtaVersionManager, SblClassCompatManager, StorageDataManager } from '@managers';
 import { LocaleManager } from '@i18n';
 import { SyntaxColoringProvider } from '@providers';
+import { CompileReport, CompileReportData, CompileReportOutput, SB4_VIRTUAL_SCHEME, VirtualDocumentProvider } from '@components';
 import { CompilerTools } from './compiler-tools';
-import { OwnBackend, OWN_BACKEND_MODE } from './own-backend';
-import { extractEmbeddedSource } from '../decompiler/binreader';
-import { SB4_VIRTUAL_SCHEME, VirtualDocumentProvider } from '@components';
+import { CompileStats, OwnBackend, OwnCompileResult, OWN_BACKEND_MODE } from './own-backend';
+import { extractEmbeddedSource, FOOTER } from '../decompiler/binreader';
+import { parseMainHeader } from '../decompiler/header';
 
 export enum ExecuteType {
     COMPILE,
@@ -489,18 +490,37 @@ if (logPath !== null) {
 
 		try {
 			if (this.executeType === ExecuteType.COMPILE) {
-				await this.runOwnCompile(filePath, outputPath!);
+				const result = await this.runOwnCompile(filePath, outputPath!);
+				await this.pushCompileReport(outputPath!, filePath, 'own', started, result.stats);
 			} else {
 				await this.runOwnDecompile(filePath);
 			}
 		} catch (error) {
-			const { message, line } = OwnBackend.toErrorInfo(error);
+			let { message, line, file } = OwnBackend.toErrorInfo(error);
+			const errorCode = (error as NodeJS.ErrnoException)?.code;
+			const errorPath = (error as NodeJS.ErrnoException)?.path;
+			if (this.executeType === ExecuteType.COMPILE
+				&& (errorCode === 'EBUSY' || errorCode === 'EPERM' || errorCode === 'EACCES')) {
+				// El compilador no puede reemplazar un archivo de salida que otro
+				// proceso (normalmente el juego) mantiene abierto sin compartir
+				// escritura. No es un error de sintaxis: no tiene línea en el fuente.
+				const key = errorPath && path.basename(errorPath).toLowerCase() === 'script.img'
+					? 'cb.imgInUse'
+					: 'cb.fileInUse';
+				message = `${message}\n⚠️ ${this.t(key)}`;
+			}
 			this.log(`own backend error: ${message}`);
-			if (this.executeType === ExecuteType.COMPILE) {
+			if (this.executeType === ExecuteType.COMPILE && line !== undefined) {
 				// Diagnostics sobre la pestaña del usuario (no el temporal),
 				// anclados a la línea real que reporta el compilador propio.
-				const diagUri = sourceUri ?? vscode.Uri.file(filePath);
+				// Los errores de E/S no tienen línea: anclarlos a la 1 subrayaría
+				// el banner de comentarios como si fuera el culpable. `file` viene
+				// del preprocesador cuando el error está dentro de un `{$INCLUDE}`.
+				const diagUri = file ? vscode.Uri.file(file) : (sourceUri ?? vscode.Uri.file(filePath));
 				const diagText = await this.readDiagnosticSource(diagUri);
+				// El error puede cambiar de fichero respecto al ultimo run: limpia
+				// el diagnostic anterior antes de anclar el nuevo.
+				this.diagnosticCollection?.clear();
 				this.diagnosticCollection?.set(diagUri, [
 					new vscode.Diagnostic(this.ownErrorRange(line, diagText), message, vscode.DiagnosticSeverity.Error)
 				]);
@@ -522,19 +542,76 @@ if (logPath !== null) {
 		}
 	}
 
-	private async runOwnCompile(filePath: string, outputPath: string) {
+	private async runOwnCompile(filePath: string, outputPath: string): Promise<OwnCompileResult> {
 		const lookup = this.getOwnLookup();
 		const source = await fsp.readFile(filePath, 'utf-8');
 		const result = OwnBackend.compile(source, lookup, path.dirname(filePath));
-		await fsp.writeFile(outputPath, result.buffer);
+		await this.writeOwnCompileOutputs(outputPath, result);
+		this.log(`own compile ok: ${outputPath} (${result.buffer.length} B, formato ${result.format})`);
+		return result;
+	}
+
+	/**
+	 * Escribe `main.scm` y su `script.img` como una unidad: si el segundo falla
+	 * (típicamente `EBUSY` porque el juego lo tiene abierto), restaura el
+	 * primero en vez de dejar una pareja desincronizada. El IMG se escribe
+	 * primero porque es el archivo que el juego suele bloquear.
+	 */
+	private async writeOwnCompileOutputs(outputPath: string, result: OwnCompileResult): Promise<void> {
+		const outputs: Array<{ target: string; data: Buffer }> = [{ target: outputPath, data: result.buffer }];
 		if (result.image) {
 			// Igual que sanny: el `script.img` de un main con scripts externos
 			// vive junto al `main.scm` compilado.
-			const imagePath = path.join(path.dirname(outputPath), 'script.img');
-			await fsp.writeFile(imagePath, result.image);
-			this.log(`own compile: script.img escrito en ${imagePath} (${result.image.length} B)`);
+			outputs.push({ target: path.join(path.dirname(outputPath), 'script.img'), data: result.image });
 		}
-		this.log(`own compile ok: ${outputPath} (${result.buffer.length} B, formato ${result.format})`);
+
+		const backups = new Map<string, Buffer | null>();
+		const changed: Array<{ target: string; data: Buffer }> = [];
+		for (const output of outputs) {
+			let backup: Buffer | null = null;
+			try {
+				backup = await fsp.readFile(output.target);
+			} catch (error) {
+				if ((error as NodeJS.ErrnoException).code !== 'ENOENT') {
+					throw error;
+				}
+			}
+			backups.set(output.target, backup);
+
+			// Si el archivo ya tiene exactamente estos bytes no se toca. Es lo
+			// que permite compilar con GTA abierto cuando solo cambió main.scm:
+			// el script.img bloqueado por el juego no necesita reescribirse.
+			if (backup && backup.equals(output.data)) {
+				this.log(`own compile: ${path.basename(output.target)} sin cambios; no se reescribe`);
+				continue;
+			}
+			changed.push(output);
+		}
+
+		const written: Array<{ target: string; data: Buffer }> = [];
+		try {
+			for (const output of [...changed].reverse()) {
+				// Se registra ANTES de escribir: si `writeFile` trunca el destino y
+				// falla a mitad, el rollback también tiene que restaurar ese archivo.
+				written.push(output);
+				await fsp.writeFile(output.target, output.data);
+			}
+		} catch (error) {
+			for (const output of written.reverse()) {
+				const backup = backups.get(output.target);
+				try {
+					if (backup === null) {
+						await fsp.unlink(output.target);
+					} else if (backup) {
+						await fsp.writeFile(output.target, backup);
+					}
+				} catch (restoreError) {
+					const restoreMessage = restoreError instanceof Error ? restoreError.message : String(restoreError);
+					this.log(`own compile rollback failed: ${output.target}: ${restoreMessage}`);
+				}
+			}
+			throw error;
+		}
 	}
 
 	private async runOwnDecompile(filePath: string) {
@@ -563,6 +640,72 @@ if (logPath !== null) {
 			throw new Error(this.t('cb.ownBackendNoData', { mode: OWN_BACKEND_MODE }));
 		}
 		return lookup;
+	}
+
+	/**
+	 * Alimenta el report de compilación (chip de status bar + canal) con el
+	 * binario recién escrito. Con el backend propio completa con las `stats`
+	 * del compilador; con sanny deriva lo posible del header del resultado.
+	 * Nunca falla la compilación por un problema del report.
+	 */
+	private async pushCompileReport(outputPath: string, sourcePath: string, backend: 'own' | 'sanny', started: number, ownStats?: CompileStats | null): Promise<void> {
+		try {
+			const bytes = await fsp.readFile(outputPath);
+			const outputs: CompileReportOutput[] = [{ name: path.basename(outputPath), size: bytes.length }];
+			const imagePath = path.join(path.dirname(outputPath), 'script.img');
+			if (await isFileExists(imagePath)) {
+				const imageStat = await fsp.stat(imagePath);
+				outputs.push({ name: path.basename(imagePath), size: imageStat.size });
+			}
+
+			let format = 'unknown';
+			let mainSize: number | null = null;
+			let missions: CompileReportData['missions'] = null;
+			let externals: CompileReportData['externals'] = null;
+			let globalSlots: number | null = null;
+			let headerLength: number | null = null;
+			if (ownStats) {
+				format = ownStats.format;
+				mainSize = ownStats.mainSize;
+				missions = ownStats.missions ? { ...ownStats.missions } : null;
+				externals = ownStats.externals ? { ...ownStats.externals } : null;
+				globalSlots = ownStats.globalSlots;
+				headerLength = ownStats.headerLength;
+			} else {
+				const header = parseMainHeader(bytes);
+				if (header) {
+					format = 'main';
+					globalSlots = header.globalSlots;
+					headerLength = header.codeStart;
+					const labels = header.missions.labels;
+					if (labels.length > 0) {
+						missions = { count: labels.length, largest: header.missions.b, locals: header.missions.d };
+						mainSize = Math.min(...labels) - header.codeStart;
+					}
+					const realExternals = header.external.entries.filter((entry) => entry.name.toLowerCase() !== 'aaa');
+					if (realExternals.length > 0) {
+						externals = { count: realExternals.length, largest: header.external.a };
+					}
+				}
+			}
+
+			CompileReport.getInstance().set({
+				backend,
+				source: sourcePath,
+				outputs,
+				timeMs: Date.now() - started,
+				format,
+				mainSize,
+				missions,
+				externals,
+				globalSlots,
+				headerLength,
+				extraInfo: bytes.length >= FOOTER.length && bytes.subarray(bytes.length - FOOTER.length).toString('latin1') === FOOTER
+			});
+		} catch (error) {
+			const message = error instanceof Error ? error.message : String(error);
+			this.log(`compile report skip: ${message}`);
+		}
 	}
 
 	/**
@@ -734,6 +877,9 @@ if (logPath !== null) {
 				this.diagnosticCollection?.clear();
 				const imgNote = await this.getScriptImgInUseNote();
 				void showInfoToast(`✅ ${this.t(executeOptions.successMessage)}${elapsed}${target}${imgNote}`);
+				if (this.executeType === ExecuteType.COMPILE && outputPath) {
+					await this.pushCompileReport(outputPath, filePath, 'sanny', started);
+				}
 				await this.showSuccessOutput(filePath, outputPath, swapActiveTab);
 			}
 

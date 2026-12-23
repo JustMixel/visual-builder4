@@ -25,6 +25,7 @@
   "command.mergeCamera": "VB4: Merge Camera Movement (Ctrl+Alt+M)",
   "command.openLibrary": "VB4: Open Sanny Builder Library (Ctrl+Alt+L)",
   "command.openBubble": "VB4: Open Bubble (Ctrl+Alt+B)",
+  "command.showCompileReport": "VB4: Show Compile Report",
   "config.title": "VB4",
   "config.language": "UI language of the extension. Use 'VB4: Select Language' to choose a built-in or imported language.",
   "config.openGameQuickLoad": "Quick load when launching the game (F8): temporarily hide the intro/splash videos and restore them when the game exits (like Sanny Builder). Only applies to GTA SA.",

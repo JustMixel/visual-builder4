@@ -14,8 +14,8 @@ Visual Builder 4 turns VS Code into a full editor for [Sanny Builder 4](https://
 - **Classic GTA 1.0 scripts inside SBL modes** — the same opcode has different names in the classic interpreter and in SBL (`AudioStream.PerformAction` is opcode `0AAD`, which SBL calls `AudioStream.SetState`), so a classic `.sb` failed with `Unknown directive` in `sa_sbl`/`vc_sbl`. The extension now generates an **additive, per-opcode** alias layer in its own data folder: classic member names resolve to the SBL signature, nothing native is renamed or lost, and anything without an equivalent (properties, `Model`) still reports its normal error.
 - **SBL canonical output** — opcode expansion (`F1`) produces SBL-valid lines (`int handle = ...`, `0@, 1@, 2@ = ...`, never `[var ...]`), cycles through the opcode family, and `Tab` fills the `[type]` placeholders one by one.
 - **Incremental syntax coloring** — 19 color categories rendered line-by-line (instant even on a 44k-line `main.scm`): opcodes, loops/conditionals keywords, declared variables with types, classes/members, enums, negative numbers and more.
-- **Bubble** (`Ctrl+Alt+B`) — a movable per-project scratchpad tab with console-style lines for storing opcodes, variables and snippets; copy/cut/paste line by line, autosaved, with SBL/Legacy syntax highlighting that follows your active theme.
-- **Themes** — import SB4 `.ini` themes or create your own with the **Theme Creator** (live preview). Your themes live in the extension's own data folder, never in the Sanny Builder folder.
+- **Bubble** (`Ctrl+Alt+B`) — a movable per-project scratchpad tab with console-style lines for storing opcodes, variables and snippets; copy/cut/paste line by line, reorder by dragging, click the placeholder to add an empty slot, autosaved, with SBL/Legacy syntax highlighting that follows your active theme.
+- **Themes** — import SB4 `.ini` themes or create your own with the **Theme Creator** (live preview). Existing themes are completed automatically with any new color categories. Your themes live in the extension's own data folder, never in the Sanny Builder folder.
 - **Translations** — `en`/`es` built in, plus import/export of your own UI language (`.nls`-like catalogs + a settings webview).
 - **FXT support** — `.fxt` files open as Windows-1252 (no mojibake on save), with GXT entry diagnostics, next-entry navigation (`Ctrl+Shift+Enter`), corruption recovery and a compile/decompile guard.
 - **Sanny Builder Library** (`Ctrl+Alt+L`) — opens the library of the active GTA version in your browser (domain validated).
@@ -126,7 +126,7 @@ node src/compiler/harness/verify-roundtrip.cjs    # M4 round-trip (183 PASS)
 
 - The extension ships **only the compiled `dist/`** in the VSIX: sources, `tsconfig.*`, `node_modules` and the SB4 folder are excluded via `.vscodeignore` (and `main.txt`, your game script, is git-ignored — it never leaves your machine).
 - Themes, imported languages and caches live in the extension's own data folder (`globalStorage`), **never** in the Sanny Builder installation.
-- The VSIX is built with `vsce package` (uses `vscode:prepublish` → `compile:release`); the `0.1.0` build produced a ~1.23 MB `visual-builder-4-0.1.0.vsix`. The work in `0.1.1` is not released yet — see [CHANGELOG.md](CHANGELOG.md).
+- The VSIX is built with `vsce package` (uses `vscode:prepublish` → `compile:release`); the `0.1.0` build produced a ~1.23 MB `visual-builder-4-0.1.0.vsix`. `0.2.0` is the current release line — see [CHANGELOG.md](CHANGELOG.md).
 
 ## License
 
