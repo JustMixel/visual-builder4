@@ -1,0 +1,5 @@
+{$CLEO .cs}
+0000: NOP
+0AF0: read_int_from_ini_file "data\dev_data.ini" "GUNS" "Pistols" 0@
+1@ = read_int_from_ini_file "data\dev_data.ini" "GUNS" "Shotguns"
+0001: wait 0

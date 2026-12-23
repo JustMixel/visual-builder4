@@ -1,0 +1,90 @@
+{$CLEO .cs}
+0000: NOP
+var
+	10@: Int
+	11@: Int
+	20@: Float
+	$INTG: Int
+end
+if 10@ == 5 then
+	0001: wait 0
+end
+if 10@ <> 5 then
+	0001: wait 1
+end
+if 10@ >= 5 then
+	0001: wait 2
+end
+if 10@ <= 5 then
+	0001: wait 3
+end
+if 10@ > 5 then
+	0001: wait 4
+end
+if 10@ < 5 then
+	0001: wait 5
+end
+if 20@ == 1.0 then
+	0001: wait 6
+end
+if 20@ <> 1.0 then
+	0001: wait 7
+end
+if 20@ >= 1.0 then
+	0001: wait 8
+end
+if 20@ <= 1.0 then
+	0001: wait 9
+end
+if 20@ > 1.0 then
+	0001: wait 10
+end
+if 20@ < 1.0 then
+	0001: wait 11
+end
+if $INTG == 5 then
+	0001: wait 12
+end
+if $INTG <> 5 then
+	0001: wait 13
+end
+if $INTG >= 5 then
+	0001: wait 14
+end
+if $INTG <= 5 then
+	0001: wait 15
+end
+if $INTG > 5 then
+	0001: wait 16
+end
+if $INTG < 5 then
+	0001: wait 17
+end
+if 10@ == 11@ then
+	0001: wait 18
+end
+if 10@ >= 11@ then
+	0001: wait 19
+end
+if 10@ < 11@ then
+	0001: wait 20
+end
+if 10@ == $INTG then
+	0001: wait 21
+end
+if 10@ <> $INTG then
+	0001: wait 22
+end
+if 10@ >= $INTG then
+	0001: wait 23
+end
+if $INTG == 10@ then
+	0001: wait 24
+end
+if $INTG <> 10@ then
+	0001: wait 25
+end
+if $INTG >= 10@ then
+	0001: wait 26
+end
+0A93: terminate_this_custom_script

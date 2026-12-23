@@ -1,0 +1,15 @@
+{$CLEO .cs}
+0000: NOP
+var
+	10@: Float
+	30@: Int
+end
+10@ = 1
+10@ = 1.0
+30@ = 1
+0004: 30@ = 1
+var 40@: Float, 50@: Float
+40@ += 50@
+0058: 30@ += 1
+0059: 10@ += 2.0
+0A93: terminate_this_custom_script

@@ -1,0 +1,12 @@
+{$CLEO .cs}
+0000: NOP
+0@ = 0
+wait 100
+01F0: set_max_wanted_level 6
+set_max_wanted_level 6
+jf @SKIP
+jump @END
+:SKIP
+wait 0
+:END
+0001: wait 0

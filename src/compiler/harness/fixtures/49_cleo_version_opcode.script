@@ -1,0 +1,6 @@
+{$CLEO .cm}
+{$VERSION 5}
+{$OPCODE 0x1234}
+03A4: name_thread 'VEROP'
+0001: wait 100
+0A93: terminate_this_custom_script

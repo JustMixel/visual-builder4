@@ -1,0 +1,4 @@
+{$CLEO .cs}
+0000: NOP
+20@ = Object.Create(#NITESTICK, 0.0, 0.0, 0.0)
+0A93: terminate_this_custom_script

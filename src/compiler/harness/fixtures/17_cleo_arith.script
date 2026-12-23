@@ -1,0 +1,30 @@
+{$CLEO .cs}
+0000: NOP
+var
+	10@: Int
+	11@: Int
+	20@: Float
+	$INTG: Int
+	$FLTG: Float
+end
+10@ += 1
+10@ -= 1
+10@ *= 2
+10@ /= 2
+20@ += 1.0
+20@ -= 1.0
+20@ *= 2.0
+20@ /= 2.0
+20@ += 1
+10@ += 11@
+10@ += $INTG
+$INTG += 10@
+$INTG += 1
+$FLTG += 1.0
+$INTG += $INTG
+$FLTG += $FLTG
+0@ = 10@ + 11@
+0@ = 10@ - 11@
+0@ = 10@ * 11@
+0@ = 10@ / 11@
+0A93: terminate_this_custom_script

@@ -1,0 +1,4 @@
+{$CLEO .cs3}
+03A4: name_thread 'CS3TEST'
+0001: wait 10
+0A93: terminate_this_custom_script

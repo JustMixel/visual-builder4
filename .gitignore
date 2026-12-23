@@ -12,8 +12,5 @@ contexto-visual-builder4.md
 !README.md
 !CHANGELOG.md
 
-# compilador interno de SCM/CLEO (harness, fixtures, goldens y artefactos)
-src/compiler/
-
 # script de juego del usuario (main.txt) y artefactos sueltos de .vscodeignore
 main.txt

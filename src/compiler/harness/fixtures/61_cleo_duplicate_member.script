@@ -1,0 +1,8 @@
+{$CLEO .cs}
+0000: NOP
+if
+	Pad.IsKeyJustPressed(0)
+then
+	wait 0
+end
+0A93: terminate_this_custom_script

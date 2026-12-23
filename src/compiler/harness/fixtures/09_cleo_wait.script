@@ -1,0 +1,4 @@
+{$CLEO .cs}
+03A4: name_thread 'TEST'
+0001: wait 2000
+0A93: terminate_this_custom_script

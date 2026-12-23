@@ -1,0 +1,19 @@
+{$CLEO .cs}
+0000: NOP
+var
+	$INTX: Int
+	$S8: Int
+	$S16: Int
+	$S8B: Int
+	$INTY: Int
+end
+0004: $INTX = 0
+0004: s$S8 = 0
+0004: v$S16 = 0
+0004: s$S8B = 0
+0004: $INTY = 0
+06D2: 10@v = "LOCAL16"
+06D1: s$S8 = "GLOBAL8"
+06D1: v$S16 = "GLOBAL16"
+0256: player $INTX defined
+0A93: terminate_this_custom_script

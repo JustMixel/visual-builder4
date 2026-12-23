@@ -1,0 +1,11 @@
+{$CLEO .cs}
+0000: NOP
+0A8C: write_memory 0x50000000 size 4 value true virtual_protect 0
+0A8C: write_memory 0x50000000 size 4 value false virtual_protect 0
+0A8C: write_memory 0x50000000 size 4 value 1 virtual_protect 0
+0A8C: write_memory 0x50000000 size 4 value 0 virtual_protect 0
+0A8C: write_memory 0x50000000 size 1 value true virtual_protect 0
+0A8C: write_memory 0x50000000 size 2 value false virtual_protect 0
+0A8C: write_memory 0x10000000 size 4 value 255 virtual_protect 0
+0A8C: write_memory 0x10000000 size 4 value 256 virtual_protect 0
+0A93: terminate_this_custom_script

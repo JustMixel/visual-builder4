@@ -1,0 +1,9 @@
+{$CLEO .cs}
+// comentario de linea
+{comentario de bloque suelto}
+03A4: name_thread 'MAIN'
+:MAIN
+0001: wait {milisegundos} 250
+{bloque
+multilinea}
+0002: jump @MAIN

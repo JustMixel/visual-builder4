@@ -1,0 +1,24 @@
+{$CLEO .cs}
+0000: NOP
+20@ = Object.Create(#DYNAMITE, 0.0, 0.0, 0.0)
+$OBJ = Object.Create(#RHINO, 0.0, 0.0, 0.0)
+1@ = Char.Create(PedType.CivMale, #HMYST, 0.0, 0.0, 0.0)
+10@ = Object.Create(1654, 0.0, 0.0, 0.0)
+11@ = Object.Create(DYNAMITE?1654, 0.0, 0.0, 0.0)
+12@ = Object.Create(modelId: #DYNAMITE, x: 0.0, y: 0.0, z: 0.0)
+Streaming.RequestModel(#INFERNUS)
+Camera.DoFade(1000, Fade.In)
+Fx.AddExplosion(0.0, 0.0, 0.0, ExplosionType.Small)
+Char.SetNextDesiredMoveState(MoveState.Walk)
+if
+	Streaming.HasModelLoaded(#LANDSTAL)
+then
+	0001: wait 0
+end
+if
+	not Char.IsDead($PLAYER_CHAR)
+then
+	0001: wait 1
+end
+0@, 1@, 2@ = Char.GetCoordinates($PLAYER_CHAR)
+0A93: terminate_this_custom_script

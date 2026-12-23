@@ -1,0 +1,10 @@
+{$CLEO .cs}
+0000: NOP
+if
+	0256:   player $PLAYER_CHAR defined
+then
+	0001: wait 0
+else
+	0001: wait 250
+end
+0A93: terminate_this_custom_script

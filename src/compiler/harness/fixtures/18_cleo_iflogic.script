@@ -1,0 +1,51 @@
+{$CLEO .cs}
+0000: NOP
+var
+	10@: Int
+	11@: Int
+	12@: Int
+end
+if 10@ == 5 then
+	0001: wait 0
+	0001: wait 0
+end
+if and
+	10@ == 5
+	11@ == 6
+then
+	0001: wait 1
+end
+if and
+	10@ == 5
+	11@ == 6
+	12@ == 7
+then
+	0001: wait 2
+end
+if or
+	10@ == 5
+	11@ == 6
+then
+	0001: wait 3
+else
+	0001: wait 4
+end
+if or
+	10@ == 5
+	11@ == 6
+	12@ == 7
+then
+	0001: wait 5
+else
+	0001: wait 6
+end
+if
+	10@ == 5
+	11@ == 6
+	12@ == 7
+then
+	0001: wait 7
+else
+	0001: wait 8
+end
+0A93: terminate_this_custom_script

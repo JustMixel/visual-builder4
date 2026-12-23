@@ -1,0 +1,12 @@
+{$CLEO .cs}
+0000: NOP
+0004: 10@ = 0
+while 0038: 10@ < 3
+	0001: wait 1
+	0058: 10@ += 1
+end
+repeat
+	0001: wait 2
+	0058: 10@ += 1
+until 0038: 10@ == 3
+0A93: terminate_this_custom_script

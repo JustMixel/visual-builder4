@@ -1,0 +1,5 @@
+{$CLEO .cs}
+0000: NOP
+06D2: 10@v = "LONG_LOCAL"
+06D1: v$MYSTR = "LONG_GLOBAL"
+0A93: terminate_this_custom_script

@@ -1,0 +1,4 @@
+{$CLEO .cm}
+03A4: name_thread 'CMTEST'
+0001: wait 100
+0A93: terminate_this_custom_script

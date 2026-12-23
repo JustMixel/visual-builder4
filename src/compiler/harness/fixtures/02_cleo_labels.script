@@ -1,0 +1,7 @@
+{$CLEO .cs}
+0000: NOP
+0002: jump @END
+:MID
+0A93: terminate_this_custom_script
+:END
+0002: jump @MID

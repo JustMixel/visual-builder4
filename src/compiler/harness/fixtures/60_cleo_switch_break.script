@@ -1,0 +1,19 @@
+{$CLEO .cs}
+:START
+wait 0
+while true
+	wait 1
+	switch 0@
+		case 1
+			wait 2
+			break
+	end
+	wait 3
+end
+switch 1@
+	case 2
+		wait 4
+		break
+end
+wait 5
+jump @START

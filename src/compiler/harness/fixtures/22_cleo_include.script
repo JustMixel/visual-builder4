@@ -1,0 +1,9 @@
+{$CLEO .cs}
+0000: NOP
+{$INCLUDE include/wait10.inc}
+{$INCLUDE_ONCE include/wait10.inc}
+{$INCLUDE_ONCE include/banner.inc}
+{$INCLUDE_ONCE include/banner.inc}
+{$INCLUDE include/nested.inc}
+{$I include/alias.inc}
+0A93: terminate_this_custom_script

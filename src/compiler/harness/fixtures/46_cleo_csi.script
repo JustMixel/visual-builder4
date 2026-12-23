@@ -1,0 +1,4 @@
+{$CLEO .csi}
+03A4: name_thread 'CSITEST'
+0001: wait 25
+0A93: terminate_this_custom_script

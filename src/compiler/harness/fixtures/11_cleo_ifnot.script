@@ -1,0 +1,19 @@
+{$CLEO .cs}
+0000: NOP
+if or
+	0038: 10@ == 5
+	0018: 10@ > 4
+then
+	0001: wait 1
+else
+	0001: wait 2
+end
+if
+	0038: 10@ == 5
+	0018: 10@ > 4
+then
+	0001: wait 3
+else
+	0001: wait 4
+end
+0A93: terminate_this_custom_script

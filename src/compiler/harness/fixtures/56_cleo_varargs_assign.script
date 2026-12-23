@@ -1,0 +1,13 @@
+{$CLEO .cs}
+0000: NOP
+0@ = 0
+1@ = 1
+2@ = 2
+3@ = 3.0
+4@ = 4.0
+0@ = CALL_FUNCTION_RETURN 0x00A4B8C0 0 2 1 2
+1@ = call_method_return 0x00A4B8C0 0 0 3 1 2 3
+2@ = pick_random_int 1 5
+3@ = PICK_RANDOM_FLOAT 0.0 1.0
+4@v = pick_random_text "A" "B"
+0001: wait 0
